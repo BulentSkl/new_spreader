@@ -1,0 +1,8 @@
+* bot report her degisimde client a gönderilmeli. 
+    report içeriği : cum_left_qty, cum_right_qty, avg_left_prc, avg_right_prc, avg_ratio
+
+* bot ISerializable dan türeyip serialize() metodu eklenmeli
+spreadgw.fbs de ya yeni bir table tanımlanmalı ya da mevcut Job içine report alanı eklenmeli.  
+
+* execution geldikçe ortalamalar hesaplanmalı
+* execution ve orderlar client a gönderilmeli

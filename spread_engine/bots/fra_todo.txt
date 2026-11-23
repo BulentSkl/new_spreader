@@ -1,0 +1,49 @@
+FRA Bot : 
+
+Sürekli olarak aynı sembolün iki vadesi arası (calendar trade) VIOP da çalışır.
+Amacı spreadi pahalıdan satıp ucuzdan almak. uzak vadede pasif emir tutar gerçekleşince yakın vadede hedge yapar.
+
+parametreler;
+
+  long pair_id_;      // pair_id ile near ve far orderbook id leri bulunacak
+  long max_position_; // bir yöne alınabilecek max pozisyon
+  long max_order_qty_; // bir emirle gönderilebilecek max qty
+  long min_spread_;  // minimum spread (far - near) (ticks)
+  long near_current_pos_; // near orderbook current position
+  long far_current_pos_; // far orderbook current position
+  bool close_only_; // sadece pozisyon kapatma modu
+  
+  min_spread_ / 100 ile spread fiyata çevirilir.. örneğin 25 spread 0.25 tl yapar
+başlangıçta pozisyonların sıfır olduğunu varsayarsak ;
+
+far book emirleri;
+buy = near book bid + 0.25
+sell = near book ask  + 0.25
+(
+    bu örnekte 0.25 min spread.. eğer piyasadaki spread 0.35 ise biz fiyat adımına göre 0.30, 0.34 hangisi mümkünse o fiyata göndermeliyiz.
+    0.25 düşebileceğimiz min. spread..
+)
+
+bu emirlerden herhangi birisi execute olduğunda qty kadar near book ta tersi açılacak.
+örneğin far book buy order 1 kontrat execute geldiğinde near book a bid price dan 1 kontrat satış gönderilecek
+yine sell order 1 kontrat execute gelirse near book ask price dan 1 kontrat alış gönderilecek
+
+far booktaki 1 alış current far pos + 1 yapar satış -1 yapar.. mutlak current far pos max_pos a ulaştığında (alış ya da satış yönüne) 
+close_mod = true olur ve pozisyon max pos sıfır olana kadar devam öyle kalır.. 
+kullanıcıdan close_only=true gelmişse de aynı durum geçerli.
+
+close_only=false ise pozisyon sıfırlandığında (current far pos==0) close_mode = false olur ve tekrar pozisyon açmaya başlar.
+
+pasifte bekleyen far book emirleri için;
+
+* notifyBidaskchange() içinde eğer near book da bid ask değişmiş ise hemen far book emirleri spreade göre replace edilir.
+eğer far book bid ask değişmiş ise bizim emirlerin önüne başkası geçmiş olabilir. best bid/ask da  değil isek 
+min spreadin altına düşmeyecek şekilde tekrar fiyat ayarlayabiliriz. bunu çok hızlı yaparsak sistem deşifre olabilir.
+küçük bir önlem alarak far book fiyat değişiminde replace yapacaksak 1-2 sn arası random bir sürede yapabiliriz.
+
+* buy ya da sell order tamamen fill olmadan yenisini gönderme.
+
+* gönderilecek emirler için miktar max_order_qty_ parametresi ile kullanıcı tarafından geliyor. 
+  her emirde önce max_position_ - current pos kontrolü ile miktar belirlenmeli. 
+  miktar başlangıçta 1 olup k/z durumuna göre miktar arttırıplıp azaltılabilir. zarar ederse azalt kar ederse arttır gibi
+

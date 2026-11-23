@@ -1,0 +1,50 @@
+# ---------- Genel ----------
+.DS_Store
+*.swp
+*.log
+.env
+.env.*
+!.env.example
+
+# IDE
+.vs/
+.idea/
+.cr/
+**/.vscode/*
+!**/.vscode/extensions.json
+*.user
+*.suo
+*.rsuser
+*.sln.iml
+
+# ---------- C++ (spread_engine) ----------
+spread_engine/build/
+spread_engine/builddir-*/
+*.o
+*.obj
+*.a
+*.so
+*.d
+*.gch
+*.pch
+*.out
+
+# ---------- .NET (spread_gw) ----------
+[Bb]in/
+[Oo]bj/
+offline-packages/
+artifacts/
+TestResults/
+*.nupkg
+*.pdb
+
+# ---------- Web ----------
+node_modules/
+web/dist/
+web/.vite/
+coverage/
+
+# Sunucu sertifikaları / gizli bilgiler
+*.pfx
+*.key
+certs/

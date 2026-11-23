@@ -1,0 +1,21 @@
+{
+    "data_path": "/home/bulent/data/sprinter/",  
+    "mcast": {
+        "multicast_group": "233.113.216.71",
+        "ports": [
+            21101,
+            21102,
+            21103,
+            21104
+        ]
+    },
+    "fix": {
+        "host": "192.168.1.103",
+        "port": 16063,
+        "sender_comp_id": "BIMRS",
+        "sender_sub_id": "FC353",
+        "target_comp_id": "BI_TEST",
+        "username": "MRS_FIXCOLO1",
+	"account": "1"
+    }
+}

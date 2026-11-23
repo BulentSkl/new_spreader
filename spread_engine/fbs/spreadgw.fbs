@@ -1,0 +1,231 @@
+namespace spreadgw;
+
+table MarketData {
+  orderbook_id: long;
+  symbol: string;
+  bid_price: long;
+  ask_price: long;
+  bid_size: long;
+  ask_size: long;
+}
+
+table GenericMsg 
+{
+  msg : string;
+  parameters: string;
+}
+
+table MarketTime {
+  second: long;
+}
+
+table NewTicket {
+  ticket_id: long;
+  account_id: long;
+  pair_id: long;
+  ticker: string;
+  side: string;
+  quantity: long;
+  spread: double;
+  owner: string;
+  exec_type: byte;
+  exec_param: string;
+}
+
+table ReplaceTicket {
+  ticket_id: long;
+  account_id: long;
+  spread: double;
+  owner: string;
+}
+
+table CancelTicket {
+    ticket_id: long;
+}
+
+table CancelStopOrder {
+    stop_order_id: long;
+}
+
+table LadderLevel {
+  price: long;
+  qty:   long;
+  count: int;
+  side:  byte;   // 0 = bid, 1 = ask
+}
+
+// engine -> client: subscribe sonrası gönderilen tam snapshot
+table LadderSnapshot {
+  orderbook_id: long;
+  symbol:       string;
+  levels:       [LadderLevel];   // dolu seviyeler (emir olan)
+  upper_limit: long;
+  lower_limit: long;
+  vwap: long;
+}
+
+// engine -> client: sadece değişen seviyeleri taşır
+table LadderDelta {
+  orderbook_id: long;
+  levels:       [LadderLevel];
+  vwap: long;
+}
+
+// client -> engine: ladder güncellemelerini abone ol (0 = hepsi)
+table LadderSubscribe {
+  orderbook_id: long;
+}
+
+// client -> engine: abonelikten çık
+table LadderUnsubscribe {
+  orderbook_id: long;
+}
+
+union MessageContent {
+  MarketTime,
+  MarketData,
+  NewTicket,
+  ReplaceTicket,
+  CancelTicket,
+  TicketChanged,
+  CancelBistOrder,
+  ReplaceBistOrder,
+  Exch_order,
+  Exch_execution,
+  ManualOrder,
+  Job,
+  StopOrderUpdate,
+  CancelStopOrder,
+  LadderSnapshot,
+  LadderDelta,
+  LadderSubscribe,
+  LadderUnsubscribe,
+  GenericMsg
+}
+
+table Envelope {
+  id: ulong;
+  timestamp: long;
+  content: MessageContent;
+}
+
+table CancelBistOrder {
+  AccountID:long;
+  OrderToken:string;
+  Channel: string;
+}
+
+table ManualOrder {
+  AccountID:long;
+  Username:string;
+  Market:string; 
+  Side:string;
+  OrderbookID:long;
+  PairID:long;
+  Price:int;
+  Qty:int;
+  OffHours: int;
+  OrderToken:string;
+}
+
+table StopOrderUpdate {
+  StopOrderID: long;
+  OrderbookID: long;
+  Side: string;
+  Qty: int;
+  RuleType: int;
+  RuleValue: double;
+  Status: int;
+  AccountID: int;
+}
+
+table ReplaceBistOrder {
+  AccountID:long;
+  OrderToken:string;  
+  OrderbookID:long;
+  Channel: string;
+  Side:string;
+  Price:long;
+  Qty:long;       
+}
+
+table TicketChanged {
+  TicketID: long;    
+  AccountID: long;    
+  PairID: long;    
+  Side: string;
+  Quantity: long;
+  CumQty: long;
+  LeavesQty: long;
+  Spread: double;
+  AvgSpread: double;
+  TimeStamp: long;      // Unix timestamp (ms)
+  Status: string;
+  Owner: string;
+  Reason: string;
+  ExecType: byte;
+  SpotOK: bool = false;
+  FutureOK: bool = false;
+}
+
+table Exch_execution {
+  OrderToken: string;
+  OrderID: long;
+  AccountID:long;
+  TicketID:long;
+  PairID:long = -1;
+  OrderBookID:long;
+  Symbol:string;
+  Quantity:long;
+  Price:int;
+  MatchID:string;
+  TimeStamp:ulong;
+  Side:string;
+  Market:string;
+  ContractSize:long;
+}
+
+table Exch_order {
+    OrderBookID: long;
+    Symbol:string;
+    OrderToken:string;
+    OrigOrderToken:string;
+    Channel: string;
+    AccountID:long;
+    TicketID:long;
+    AlgoRef:string;
+    Side:string;
+    ClientAccount:string;
+    OrderID:long;
+    Quantity:long;
+    CumQty:long;
+    LeavesQty:long;
+    Price:int;  
+    TimeInForce:int;
+    OrderState:int;
+    OrderStatus:string;
+    Description:string;
+    CancelReason:int;
+    TimeStamp:ulong;
+    // S(fill fiyati x fill miktari), Price ile ayni ham tick cinsinden.
+    // Ortalama fiyat bundan turetilir: TotalAmount / CumQty / PriceMultiplier.
+    // Ortalamanin kendisi yerine toplam gonderiliyor cunku ortalama genelde
+    // tam tick degil; toplam tamsayi oldugu icin yuvarlama kaybi olmuyor.
+    // Tablonun SONUNA eklendi: eski buffer'lar okunmaya devam eder, eski
+    // tuketiciler alani yok sayar.
+    TotalAmount:long;
+} 
+
+table Job{
+  JobID:long;
+  JobType:string;
+  AccountID:long;
+  Owner:string;
+  Name:string;
+  Status:string;
+  Parameters: string;
+  Report: string;
+}
+
+ 
+root_type Envelope;
