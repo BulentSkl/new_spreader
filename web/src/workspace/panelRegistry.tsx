@@ -2,6 +2,10 @@ import type { FunctionComponent } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { MarketView } from '../panels/MarketView'
 import { Placeholder } from '../panels/Placeholder'
+import { Trader } from '../panels/Trader'
+import { OMS } from '../panels/OMS'
+import { Positions } from '../panels/Positions'
+import { AccSummary } from '../panels/AccSummary'
 
 export interface PanelDef {
   /** dockview component id; layout JSON'una yazılır — değiştirilmemeli */
@@ -29,13 +33,13 @@ export const PANELS: PanelDef[] = [
   { id: 'SpreadChart', title: 'Spread Chart', category: 'Piyasa', multi: true, ...ph(4) },
   { id: 'Ladder', title: 'Ladder', category: 'Piyasa', multi: true, ...ph(4) },
 
-  { id: 'SpreadTrader', title: 'Trader', category: 'İşlem', multi: true, ...ph(3) },
-  { id: 'OMS', title: 'OMS / Tickets', category: 'İşlem', multi: true, ...ph(3) },
+  { id: 'SpreadTrader', title: 'Trader', category: 'İşlem', component: Trader, multi: true, minimumWidth: 420 },
+  { id: 'OMS', title: 'OMS / Tickets', category: 'İşlem', component: OMS, multi: true, minimumWidth: 360 },
   { id: 'StopOrders', title: 'Stop Orders', category: 'İşlem', multi: false, ...ph(4) },
   { id: 'RepExecutions', title: 'Execution Report', category: 'İşlem', multi: false, ...ph(5) },
 
-  { id: 'Positions', title: 'Positions', category: 'Pozisyon', multi: true, ...ph(3) },
-  { id: 'AccSummary', title: 'Account Summary', category: 'Pozisyon', multi: false, ...ph(3) },
+  { id: 'Positions', title: 'Positions', category: 'Pozisyon', component: Positions, multi: true, minimumWidth: 360 },
+  { id: 'AccSummary', title: 'Account Summary', category: 'Pozisyon', component: AccSummary, multi: false, minimumWidth: 260 },
 
   { id: 'BotJobs', title: 'Bots / Jobs', category: 'Bot', multi: false, ...ph(5) },
   { id: 'FRABots', title: 'FRA Bots', category: 'Bot', multi: false, ...ph(5) },

@@ -12,7 +12,7 @@ public sealed record SaveLayoutRequest(string Name, JsonElement Layout, int? Scr
 /// <summary>MarketView ilk yükleme satırı: pair tanımı + son hesaplanan değerler.</summary>
 public sealed record PairRow(
     long PairId, long PairType, string SpotSymbol, string FutureSymbol, DateTime? FutureExpireDate,
-    int DaysToExpire, PairTick Last);
+    int DaysToExpire, long SpotOrderbookId, long FutureOrderbookId, PairTick Last);
 
 public static class Endpoints
 {
@@ -74,6 +74,43 @@ public static class Endpoints
 
         market.MapGet("/pairs", (IPairSource source) =>
             Results.Ok(source.GetPairs().OrderBy(r => r.SpotSymbol).ThenBy(r => r.FutureExpireDate)));
+
+        market.MapGet("/symbols", (IServiceProvider sp) =>
+            Results.Ok(sp.GetService<Gateway>()?.GetSymbols().OrderBy(s => s.Code) ?? Enumerable.Empty<SymbolDto>()));
+
+        // ---------------- Hesap durumu ----------------
+        var accounts = api.MapGroup("/accounts").RequireAuthorization();
+
+        accounts.MapGet("/{id:long}/snapshot", async (long id, ClaimsPrincipal u, WebDb db, IServiceProvider sp) =>
+        {
+            if (!await db.UserHasAccountAsync(u.GetUserId(), id)) return Results.Forbid();
+            var gw = sp.GetService<Gateway>();
+            var snap = gw?.GetAccountSnapshot(id);
+            var stops = await db.GetActiveStopOrdersAsync(id);
+            return Results.Ok(new
+            {
+                accountId = id,
+                tickets = snap?.Tickets ?? [],
+                orders = snap?.Orders ?? [],
+                pairPositions = snap?.PairPositions ?? [],
+                symbolPositions = snap?.SymbolPositions ?? [],
+                margins = snap?.Margins ?? [],
+                stopOrders = stops,
+            });
+        });
+
+        // ---------------- Kullanıcı ayarları ----------------
+        var settings = api.MapGroup("/settings").RequireAuthorization();
+
+        settings.MapGet("/{key}", async (string key, ClaimsPrincipal u, WebDb db) =>
+            await db.GetSettingAsync(u.GetUserId(), key) is { } v ? Results.Ok(v) : Results.NoContent());
+
+        settings.MapPut("/{key}", async (string key, JsonElement value, ClaimsPrincipal u, WebDb db) =>
+        {
+            if (key.Length > 64 || value.GetRawText().Length > 500_000) return Results.BadRequest();
+            await db.SetSettingAsync(u.GetUserId(), key, value);
+            return Results.NoContent();
+        });
 
         // ---------------- Layout profilleri ----------------
         var layouts = api.MapGroup("/layouts").RequireAuthorization();

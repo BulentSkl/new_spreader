@@ -21,7 +21,8 @@ public sealed class GatewayPairSource : IPairSource
         {
             var def = PairStore.GetPairDef(p.PairID);
             return new PairRow(p.PairID, p.PairType, p.SpotTicker, p.FutureSymCode,
-                def?.FutureExpireDate, p.DaysToExpire, PairTick.From(p));
+                def?.FutureExpireDate, p.DaysToExpire, def?.SpotOBookID ?? p.SpotSymbol?.OrderBookID ?? 0,
+                def?.FutureOBookID ?? p.FutureSymbol?.OrderBookID ?? 0, PairTick.From(p));
         });
 }
 
@@ -81,8 +82,10 @@ public sealed class DemoPairFeed(NpgsqlDataSource ds, WebBridge bridge, ILogger<
         double days = Math.Max(1, s.Def.DaysToExpire);
         double Yld(decimal fut, decimal spot) => spot == 0 ? 0 : (double)((fut - spot) / spot) * 365.0 / days * 100.0;
 
-        double bidMM = (double)(fb - sa), askMM = (double)(fa - sb);
-        double bidLM = (double)(fb - sb), askLM = (double)(fa - sa);
+        // SpreadCalculator ile aynı birim ve formül: kuruş cinsinden tam sayı
+        double K(decimal d) => (double)Math.Round(d * 100, 0);
+        double bidMM = K(fa - sb), askMM = K(fb - sa);
+        double bidLM = K(fb - sb), askLM = K(fa - sa);
         return new PairTick(s.Def.PairId, sb, sa, fb, fa,
             bidMM, askMM, bidLM, askLM,
             Yld(fb, sa), Yld(fa, sb), Yld(fb, sb), Yld(fa, sa));
@@ -91,7 +94,7 @@ public sealed class DemoPairFeed(NpgsqlDataSource ds, WebBridge bridge, ILogger<
     private async Task LoadAsync(CancellationToken ct)
     {
         await using var cmd = ds.CreateCommand(@"
-            SELECT pairid, pairtype, spotsymbol, futuresymbol, futureexpiredate
+            SELECT pairid, pairtype, spotsymbol, futuresymbol, futureexpiredate, spotobookid, futureobookid
             FROM pairs WHERE deleted = 0 ORDER BY spotsymbol, futureexpiredate DESC");
         await using var r = await cmd.ExecuteReaderAsync(ct);
         var today = DateTime.Today;
@@ -102,7 +105,7 @@ public sealed class DemoPairFeed(NpgsqlDataSource ds, WebBridge bridge, ILogger<
             int days = exp is { } e && e > today ? (e - today).Days : _rnd.Next(5, 60);
             var def = new PairRow(r.GetInt64(0), r.IsDBNull(1) ? 0 : r.GetInt64(1),
                 r.IsDBNull(2) ? "?" : r.GetString(2), r.IsDBNull(3) ? "?" : r.GetString(3),
-                exp, days, null!);
+                exp, days, r.IsDBNull(5) ? 0 : r.GetInt64(5), r.IsDBNull(6) ? 0 : r.GetInt64(6), null!);
             decimal spot = Math.Round((decimal)(_rnd.NextDouble() * 300 + 5), 2);
             decimal fut = Math.Round(spot * (1m + (decimal)(_rnd.NextDouble() * 0.04)), 2);
             lock (_lock) _pairs[def.PairId] = new State { Def = def, Spot = spot, Fut = fut };

@@ -38,6 +38,9 @@ namespace SpreadGW
         private DSClient ds_client;
         private EngineLink _engine;
 
+        /// <summary>Son teminat bilgileri (hesap|kanal → bilgi); yeni bağlanan web istemcileri için.</summary>
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, MarginInfo> _lastMargins = new();
+
         /// <summary>
         /// Gateway'i başlatır. Config, web host'u tarafından (appsettings.json + appsettings.Local.json + env) sağlanır.
         /// </summary>
@@ -673,6 +676,7 @@ namespace SpreadGW
             margin.AccountName = acc.AccountName;
             margin.ChannelName = acc.spot_web.ChannelName;
             margin.AccountID = acc.AccountID;
+            _lastMargins[$"{acc.AccountID}|{margin.ChannelName}"] = margin;
             web.MarginUpdated(margin);
             if (mBridgeClient != null)
                 mBridgeClient.SendMarginInfo(margin);
@@ -697,6 +701,7 @@ namespace SpreadGW
             margin_viop.AccountID = acc.AccountID;
             margin_viop.AccountName = acc.AccountName;
             margin_viop.ChannelName = acc.viop_web.ChannelName;
+            _lastMargins[$"{acc.AccountID}|{margin_viop.ChannelName}"] = margin_viop;
             web.MarginUpdated(margin_viop);
 
             if (mBridgeClient != null)
@@ -908,6 +913,26 @@ namespace SpreadGW
             }
             return null;
         }
+
+        // =====================================================================
+        //  Web için anlık durum (ilk yükleme / yeniden bağlanma)
+        // =====================================================================
+
+        public AccountSnapshot? GetAccountSnapshot(long accountId)
+        {
+            if (!AccountManager.Instance.TryGetAccount(accountId, out var acc)) return null;
+            return new AccountSnapshot(
+                acc.Tickets.GetTickets().Select(TicketDto.From).OrderByDescending(t => t.TimeStamp).ToList(),
+                (SpreadDB.Instance.GetOrders() ?? []).Where(o => o.AccountID == accountId).Select(OrderDto.From)
+                    .OrderByDescending(o => o.TimeStamp).ToList(),
+                acc.Positions.GetAllPairPositions().Select(PairPositionDto.From).ToList(),
+                acc.Positions.GetSymbolPositionSummary().Select(SymbolPositionDto.From).ToList(),
+                _lastMargins.Values.Where(m => m.AccountID == accountId).ToList());
+        }
+
+        public IEnumerable<SymbolDto> GetSymbols() =>
+            SymbolStore.Instance.GetAllSymbols().Select(s => new SymbolDto(
+                s.OrderBookID, s.Code, s.ProductType, s.ContractSize, s.PriceMultiplier, s.ExpireDate, s.Bid, s.Ask));
 
         private static CommandResult Result(bool sent) => sent ? CommandResult.Success() : EngineDown();
         private static CommandResult EngineDown() => CommandResult.Fail("Spread Engine'e ulaşılamıyor.");

@@ -43,7 +43,10 @@ export function Workspace() {
 
   const onReady = useCallback(
     (e: DockviewReadyEvent) => {
-      const d = e.api.onDidLayoutChange(() => markDirty())
+      // Sadece aktif panel değişimi (tıklama) kaydedilecek bir değişiklik sayılmaz
+      const d = e.api.onDidLayoutChange((ev) => {
+        if ([...ev.reasons].some((r) => r !== 'activePanel')) markDirty()
+      })
       disposers.current.push(() => d.dispose())
       void attach(e.api, me.userId, me.role === 'admin')
     },

@@ -38,7 +38,20 @@ export interface PairRow {
   futureSymbol: string
   futureExpireDate: string | null
   daysToExpire: number
+  spotOrderbookId: number
+  futureOrderbookId: number
   last: PairTick
+}
+
+export interface SymbolInfo {
+  orderbookId: number
+  code: string
+  productType: number
+  contractSize: number
+  priceMultiplier: number
+  expireDate: string
+  bid: number
+  ask: number
 }
 
 export interface LayoutSummary {
@@ -177,4 +190,14 @@ export interface CommandResult {
   ok: boolean
   error: string | null
   id: number | null
+}
+
+export interface AccountSnapshot {
+  accountId: number
+  tickets: Ticket[]
+  orders: Order[]
+  pairPositions: PairPosition[]
+  symbolPositions: SymbolPosition[]
+  margins: Margin[]
+  stopOrders: StopOrder[]
 }

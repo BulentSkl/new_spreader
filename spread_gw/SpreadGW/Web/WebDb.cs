@@ -48,6 +48,55 @@ public sealed class WebDb(NpgsqlDataSource ds)
         return list;
     }
 
+    public async Task<bool> UserHasAccountAsync(long userId, long accountId)
+    {
+        await using var cmd = ds.CreateCommand("SELECT 1 FROM useraccounts WHERE userid = @u AND accountid = @a LIMIT 1");
+        cmd.Parameters.AddWithValue("u", userId);
+        cmd.Parameters.AddWithValue("a", accountId);
+        return await cmd.ExecuteScalarAsync() is not null;
+    }
+
+    /// <summary>Aktif (status = 1) stop emirler.</summary>
+    public async Task<List<Engine.StopOrderInfo>> GetActiveStopOrdersAsync(long accountId)
+    {
+        await using var cmd = ds.CreateCommand(@"
+            SELECT stop_order_id, orderbook_id, side, qty, rule_type, rule_value, status, account_id
+            FROM stop_orders WHERE status = 1 AND account_id = @a ORDER BY stop_order_id");
+        cmd.Parameters.AddWithValue("a", (int)accountId);
+        var list = new List<Engine.StopOrderInfo>();
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            list.Add(new Engine.StopOrderInfo
+            {
+                StopOrderId = r.GetInt64(0), OrderbookId = r.GetInt64(1), Side = r.GetString(2), Qty = r.GetInt32(3),
+                RuleType = r.GetInt32(4), RuleValue = r.GetDecimal(5), Status = r.GetInt32(6), AccountId = r.GetInt32(7),
+            });
+        return list;
+    }
+
+    // ---------------- Kullanıcı ayarları (key → JSON) ----------------
+
+    public async Task<JsonElement?> GetSettingAsync(long userId, string key)
+    {
+        await using var cmd = ds.CreateCommand("SELECT value::text FROM user_settings WHERE userid = @u AND key = @k");
+        cmd.Parameters.AddWithValue("u", userId);
+        cmd.Parameters.AddWithValue("k", key);
+        if (await cmd.ExecuteScalarAsync() is not string s) return null;
+        using var doc = JsonDocument.Parse(s);
+        return doc.RootElement.Clone();
+    }
+
+    public async Task SetSettingAsync(long userId, string key, JsonElement value)
+    {
+        await using var cmd = ds.CreateCommand(@"
+            INSERT INTO user_settings (userid, key, value, updated_at) VALUES (@u, @k, @v, now())
+            ON CONFLICT (userid, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()");
+        cmd.Parameters.AddWithValue("u", userId);
+        cmd.Parameters.AddWithValue("k", key);
+        cmd.Parameters.Add(new NpgsqlParameter("v", NpgsqlDbType.Jsonb) { Value = value.GetRawText() });
+        await cmd.ExecuteNonQueryAsync();
+    }
+
     // ---------------- Layout profilleri ----------------
 
     public async Task<List<LayoutSummary>> ListLayoutsAsync(long userId)

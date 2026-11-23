@@ -7,6 +7,7 @@ import { useConnection } from '../stores/connection'
 import { useLayout } from '../workspace/layoutStore'
 import { visiblePanels, type PanelDef } from '../workspace/panelRegistry'
 import { addPanelOfType } from '../workspace/defaultLayout'
+import { useAccounts } from '../stores/account'
 
 const statusText = {
   connected: 'Bağlı',
@@ -202,6 +203,7 @@ export function TopBar() {
       </div>
       <AddPanelMenu />
       <ProfileMenu />
+      <AccountSelect />
       <div className="topbar-spacer" />
       {marketTime && <span className="num muted" title="Piyasa saati">{marketTime}</span>}
       <span className={`conn ${status}`}>
@@ -258,5 +260,27 @@ export function NoticeBar() {
         Tamam
       </button>
     </div>
+  )
+}
+
+/** Emirlerin gönderileceği ve panellerin gösterdiği hesap (cihazda hatırlanır). */
+function AccountSelect() {
+  const accounts = useSession((s) => s.me?.accounts ?? [])
+  const selected = useAccounts((s) => s.selectedId)
+  const select = useAccounts((s) => s.select)
+  if (accounts.length === 0) return <span className="sp-badge warn">Hesap tanımlı değil</span>
+  return (
+    <select
+      className="sp-input account-select"
+      value={selected ?? ''}
+      onChange={(e) => select(Number(e.target.value))}
+      title="Aktif hesap"
+    >
+      {accounts.map((a) => (
+        <option key={a.accountId} value={a.accountId}>
+          {a.accountName}
+        </option>
+      ))}
+    </select>
   )
 }

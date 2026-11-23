@@ -72,8 +72,8 @@ function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
     { field: 'spotSymbol', headerName: 'Ticker', pinned: 'left', width: 100, cellClass: 'num', sort: 'asc' },
     { field: 'futureSymbol', headerName: 'Future', width: 130, cellClass: 'num muted' },
     numCol(`bidYield${s}`, 'B.Yld', 2, { colId: 'bidYield', cellClass: yieldClass }),
-    numCol(`bidSpread${s}`, 'Bid', 2, { colId: 'bidSpread' }),
-    numCol(`askSpread${s}`, 'Ask', 2, { colId: 'askSpread' }),
+    numCol(`bidSpread${s}`, 'Bid', 0, { colId: 'bidSpread' }),
+    numCol(`askSpread${s}`, 'Ask', 0, { colId: 'askSpread' }),
     numCol(`askYield${s}`, 'A.Yld', 2, { colId: 'askYield', cellClass: yieldClass }),
     numCol('spotBid', 'Sp Bid', 2),
     numCol('spotAsk', 'Sp Ask', 2),
@@ -214,10 +214,10 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
             animateRows={false}
             asyncTransactionWaitMillis={100}
             onGridReady={onGridReady}
-            onColumnResized={(e) => e.finished && onColumnChanged()}
-            onColumnMoved={(e) => e.finished && onColumnChanged()}
-            onSortChanged={onColumnChanged}
-            onColumnPinned={onColumnChanged}
+            onColumnResized={(e) => e.finished && e.source.startsWith('ui') && onColumnChanged()}
+            onColumnMoved={(e) => e.finished && e.source.startsWith('ui') && onColumnChanged()}
+            onSortChanged={(e) => e.source.startsWith('ui') && onColumnChanged()}
+            onColumnPinned={(e) => e.source.startsWith('ui') && onColumnChanged()}
             overlayNoRowsTemplate={loaded ? '<span class="muted">Gösterilecek pair yok</span>' : 'Yükleniyor…'}
           />
         )}

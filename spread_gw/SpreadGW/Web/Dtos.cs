@@ -67,3 +67,12 @@ public sealed record LadderSnapshotDto(
 
 /// <summary>Değişen seviyeler; Qty = 0 seviyenin silindiğini belirtir.</summary>
 public sealed record LadderDeltaDto(long OrderbookId, decimal Vwap, List<LadderLevelDto> Bids, List<LadderLevelDto> Asks);
+
+/// <summary>Hesabın anlık durumu (ilk yükleme). Stop emirler ayrıca DB'den eklenir.</summary>
+public sealed record AccountSnapshot(
+    List<TicketDto> Tickets, List<OrderDto> Orders, List<PairPositionDto> PairPositions,
+    List<SymbolPositionDto> SymbolPositions, List<SpreadGW.Geneks.MarginInfo> Margins);
+
+public sealed record SymbolDto(
+    long OrderbookId, string Code, long ProductType, long ContractSize, decimal PriceMultiplier,
+    DateTime ExpireDate, decimal Bid, decimal Ask);

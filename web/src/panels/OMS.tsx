@@ -1,0 +1,374 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { IDockviewPanelProps } from 'dockview-react'
+import { AgGridReact } from 'ag-grid-react'
+import type { ColDef, ColumnState, GridApi, ICellRendererParams, ValueFormatterParams } from 'ag-grid-community'
+import { gridTheme } from './agTheme'
+import { DONE_TICKET, isOrderDone, useSelectedAccountData } from '../stores/account'
+import { useMarket } from '../stores/market'
+import { commands } from '../api/commands'
+import { confirmDialog, FormDialog } from '../components/Dialogs'
+import type { Order, StopOrder, Ticket } from '../api/types'
+
+/** OMS (eski ucOMS): Tickets / BIST Orders / Stop Orders */
+
+type Tab = 'tickets' | 'orders' | 'stops'
+
+interface OmsParams {
+  tab?: Tab
+  hideDone?: boolean
+  columns?: Partial<Record<Tab, ColumnState[]>>
+}
+
+const fmtTime = (p: ValueFormatterParams) =>
+  p.value ? new Date(p.value).toLocaleTimeString('tr-TR', { hour12: false }) : ''
+const fmtNum = (digits: number) => (p: ValueFormatterParams) =>
+  typeof p.value === 'number' ? p.value.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : ''
+const sideClass = (p: { value: string }) => (p.value === 'Buy' || p.value === 'B' ? 'cell-up' : 'cell-down')
+
+function statusClass(s: string) {
+  if (s === 'Rejected') return 'st st-rej'
+  if (s === 'Filled' || s === 'Done') return 'st st-fill'
+  if (s === 'Canceled' || s === 'Cancelled') return 'st st-cxl'
+  return 'st st-work'
+}
+
+/** Ticket'ın güncel piyasa spread'i (eski client'taki Cur.Spd). */
+function currentSpread(t: Ticket): number | null {
+  if (t.leavesQty <= 0) return null
+  const k = useMarket.getState().getLast(t.pairId)
+  if (!k) return null
+  if (t.execType === 1) return t.side === 'Buy' ? k.bidSpreadLM : k.askSpreadLM
+  return t.side === 'Buy' ? k.bidSpreadMM : k.askSpreadMM
+}
+
+export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
+  const [accountId, data] = useSelectedAccountData()
+  const symbols = useMarket((s) => s.symbols)
+  const [tab, setTab] = useState<Tab>(params.tab ?? 'tickets')
+  const [hideDone, setHideDone] = useState(params.hideDone ?? false)
+  const [edit, setEdit] = useState<{ kind: 'ticket'; t: Ticket } | { kind: 'order'; o: Order } | null>(null)
+  const gridRef = useRef<GridApi | null>(null)
+
+  const persist = useCallback((p: Partial<OmsParams>) => api.updateParameters({ ...api.getParameters(), ...p }), [api])
+
+  const tickets = useMemo(() => {
+    const all = [...data.tickets.values()]
+    return hideDone ? all.filter((t) => !DONE_TICKET.has(t.status)) : all
+  }, [data.tickets, hideDone])
+  const orders = useMemo(() => {
+    const all = [...data.orders.values()]
+    return hideDone ? all.filter((o) => !isOrderDone(o)) : all
+  }, [data.orders, hideDone])
+  const stops = useMemo(() => {
+    const all = [...data.stopOrders.values()]
+    return hideDone ? all.filter((s) => s.status === 1) : all
+  }, [data.stopOrders, hideDone])
+
+  const workingTickets = useMemo(() => [...data.tickets.values()].filter((t) => !DONE_TICKET.has(t.status) && t.leavesQty > 0), [data.tickets])
+
+  // Cur.Spd kolonu canlı: tick'lerde yalnızca o kolonu yenile
+  useEffect(() => {
+    if (tab !== 'tickets') return
+    let pending = false
+    return useMarket.getState().subscribeTicks(() => {
+      if (pending) return
+      pending = true
+      setTimeout(() => {
+        pending = false
+        gridRef.current?.refreshCells({ columns: ['curSpread'] })
+      }, 500)
+    })
+  }, [tab])
+
+  const cancelTicket = useCallback(
+    async (t: Ticket) => {
+      if (accountId == null) return
+      if (await confirmDialog({ title: 'Ticket iptal', body: `${t.ticker} ${t.side} ${t.leavesQty} (#${t.ticketId}) iptal edilsin mi?`, okText: 'İptal et', danger: true }))
+        await commands.cancelTicket(accountId, t.ticketId)
+    },
+    [accountId],
+  )
+  const cancelOrder = useCallback(
+    async (o: Order) => {
+      if (accountId == null) return
+      if (await confirmDialog({ title: 'Emir iptal', body: `${o.symbol} ${o.side} ${o.leavesQty} @ ${o.price} iptal edilsin mi?`, okText: 'İptal et', danger: true }))
+        await commands.cancelOrder(accountId, o.orderToken, o.channel)
+    },
+    [accountId],
+  )
+  const cancelStop = useCallback(
+    async (s: StopOrder) => {
+      if (accountId == null) return
+      if (await confirmDialog({ title: 'Stop emir iptal', body: `#${s.stopOrderId} iptal edilsin mi?`, okText: 'İptal et', danger: true }))
+        await commands.cancelStopOrder(accountId, s.stopOrderId)
+    },
+    [accountId],
+  )
+
+  const cancelAll = async () => {
+    if (accountId == null || workingTickets.length === 0) return
+    if (!(await confirmDialog({ title: 'Tümünü iptal', body: `${workingTickets.length} açık ticket iptal edilsin mi?`, okText: 'Tümünü iptal et', danger: true })))
+      return
+    for (const t of workingTickets) await commands.cancelTicket(accountId, t.ticketId)
+  }
+
+  const ticketCols = useMemo<ColDef<Ticket>[]>(
+    () => [
+      { field: 'ticketId', headerName: 'T.ID', width: 110, cellClass: 'num muted' },
+      { field: 'timeStamp', headerName: 'Zaman', width: 84, valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
+      { field: 'ticker', headerName: 'Ticker', width: 100, cellClass: 'num' },
+      { field: 'side', headerName: 'Yön', width: 64, cellClass: sideClass },
+      { field: 'execType', headerName: 'Tip', width: 56, valueFormatter: (p) => (p.value === 1 ? 'LM' : 'MM') },
+      { field: 'quantity', headerName: 'Lot', width: 70, type: 'rightAligned', cellClass: 'num' },
+      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'rightAligned', cellClass: 'num' },
+      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'rightAligned', cellClass: 'num' },
+      { field: 'spread', headerName: 'Px', width: 72, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(0) },
+      { field: 'avgSpread', headerName: 'Ort. Px', width: 80, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(1) },
+      {
+        colId: 'curSpread',
+        headerName: 'Cur.Spd',
+        width: 80,
+        type: 'rightAligned',
+        cellClass: 'num muted',
+        valueGetter: (p) => (p.data ? currentSpread(p.data) : null),
+        valueFormatter: fmtNum(0),
+      },
+      { field: 'status', headerName: 'Durum', width: 96, cellClass: (p) => statusClass(p.value) },
+      { field: 'reason', headerName: 'Açıklama', flex: 1, minWidth: 120, cellClass: 'muted' },
+      { field: 'owner', headerName: 'Kullanıcı', width: 90, cellClass: 'muted' },
+      {
+        colId: 'act',
+        headerName: '',
+        width: 124,
+        pinned: 'right',
+        sortable: false,
+        cellRenderer: (p: ICellRendererParams<Ticket>) =>
+          p.data && !DONE_TICKET.has(p.data.status) && p.data.leavesQty > 0 ? (
+            <span className="row-actions">
+              <button className="mini" onClick={() => setEdit({ kind: 'ticket', t: p.data! })}>Düzelt</button>
+              <button className="mini danger" onClick={() => void cancelTicket(p.data!)}>İptal</button>
+            </span>
+          ) : null,
+      },
+    ],
+    [cancelTicket],
+  )
+
+  const orderCols = useMemo<ColDef<Order>[]>(
+    () => [
+      { field: 'timeStamp', headerName: 'Zaman', width: 84, valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
+      { field: 'symbol', headerName: 'Sembol', width: 120, cellClass: 'num' },
+      { field: 'side', headerName: 'Yön', width: 60, cellClass: sideClass },
+      { field: 'quantity', headerName: 'Lot', width: 70, type: 'rightAligned', cellClass: 'num' },
+      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'rightAligned', cellClass: 'num' },
+      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'rightAligned', cellClass: 'num' },
+      { field: 'price', headerName: 'Fiyat', width: 84, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(2) },
+      { field: 'avgPrice', headerName: 'Ort. Fiyat', width: 90, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(3) },
+      { field: 'orderStatus', headerName: 'Durum', width: 110 },
+      { field: 'description', headerName: 'Açıklama', flex: 1, minWidth: 120, cellClass: 'muted' },
+      { field: 'orderToken', headerName: 'Token', width: 120, cellClass: 'num muted' },
+      { field: 'ticketId', headerName: 'T.ID', width: 110, cellClass: 'num muted' },
+      {
+        colId: 'act',
+        headerName: '',
+        width: 124,
+        pinned: 'right',
+        sortable: false,
+        cellRenderer: (p: ICellRendererParams<Order>) =>
+          p.data && !isOrderDone(p.data) ? (
+            <span className="row-actions">
+              <button className="mini" onClick={() => setEdit({ kind: 'order', o: p.data! })}>Düzelt</button>
+              <button className="mini danger" onClick={() => void cancelOrder(p.data!)}>İptal</button>
+            </span>
+          ) : null,
+      },
+    ],
+    [cancelOrder],
+  )
+
+  const stopCols = useMemo<ColDef<StopOrder>[]>(
+    () => [
+      { field: 'stopOrderId', headerName: 'ID', width: 110, cellClass: 'num muted' },
+      {
+        colId: 'symbol',
+        headerName: 'Sembol',
+        width: 120,
+        cellClass: 'num',
+        valueGetter: (p) => (p.data ? (symbols.get(p.data.orderbookId)?.code ?? `#${p.data.orderbookId}`) : ''),
+      },
+      { field: 'side', headerName: 'Yön', width: 60, cellClass: sideClass },
+      { field: 'qty', headerName: 'Lot', width: 70, type: 'rightAligned', cellClass: 'num' },
+      {
+        colId: 'rule',
+        headerName: 'Kural',
+        flex: 1,
+        valueGetter: (p) => {
+          const s = p.data
+          if (!s) return ''
+          if (s.ruleType === 0) return `Günlük değişim: ${s.ruleValue}%`
+          return `Fiyat ${s.side === 'B' ? '≥' : '≤'} ${s.ruleValue}`
+        },
+      },
+      { field: 'status', headerName: 'Durum', width: 90, valueFormatter: (p) => (p.value === 1 ? 'Aktif' : 'Pasif') },
+      {
+        colId: 'act',
+        headerName: '',
+        width: 70,
+        pinned: 'right',
+        sortable: false,
+        cellRenderer: (p: ICellRendererParams<StopOrder>) =>
+          p.data?.status === 1 ? (
+            <button className="mini danger" onClick={() => void cancelStop(p.data!)}>İptal</button>
+          ) : null,
+      },
+    ],
+    [symbols, cancelStop],
+  )
+
+  // Kolon durumunu sekme bazında layout'a kaydet
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const saveCols = () => {
+    clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      const st = gridRef.current?.getColumnState()
+      if (st) persist({ columns: { ...(api.getParameters<OmsParams>().columns ?? {}), [tab]: st } })
+    }, 500)
+  }
+
+  const common = {
+    theme: gridTheme,
+    defaultColDef: { resizable: true, sortable: true },
+    animateRows: false,
+    onGridReady: (e: { api: GridApi }) => {
+      gridRef.current = e.api
+      const st = params.columns?.[tab]
+      if (st) e.api.applyColumnState({ state: st, applyOrder: true })
+    },
+    onColumnResized: (e: { finished: boolean; source: string }) => e.finished && e.source.startsWith('ui') && saveCols(),
+    onColumnMoved: (e: { finished: boolean; source: string }) => e.finished && e.source.startsWith('ui') && saveCols(),
+    onSortChanged: (e: { source: string }) => e.source.startsWith('ui') && saveCols(),
+    overlayNoRowsTemplate: accountId == null ? 'Hesap seçilmedi' : data.loading ? 'Yükleniyor…' : '<span class="muted">Kayıt yok</span>',
+  }
+
+  const counts = {
+    tickets: [...data.tickets.values()].filter((t) => !DONE_TICKET.has(t.status)).length,
+    orders: [...data.orders.values()].filter((o) => !isOrderDone(o)).length,
+    stops: [...data.stopOrders.values()].filter((s) => s.status === 1).length,
+  }
+
+  return (
+    <div className="panel">
+      <div className="panel-toolbar">
+        <div className="tabs">
+          {(
+            [
+              ['tickets', 'Tickets'],
+              ['orders', 'BIST Emirleri'],
+              ['stops', 'Stop Emirleri'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              className={`tab ${tab === k ? 'on' : ''}`}
+              onClick={() => {
+                setTab(k)
+                persist({ tab: k })
+              }}
+            >
+              {label}
+              {counts[k] > 0 && <span className="sp-badge warn">{counts[k]}</span>}
+            </button>
+          ))}
+        </div>
+        <div style={{ flex: 1 }} />
+        <label className="check hide-narrow">
+          <input
+            type="checkbox"
+            checked={hideDone}
+            onChange={(e) => {
+              setHideDone(e.target.checked)
+              persist({ hideDone: e.target.checked })
+            }}
+          />
+          Bitenleri gizle
+        </label>
+        {tab === 'tickets' && (
+          <button className="sp-btn danger-outline" disabled={workingTickets.length === 0} onClick={() => void cancelAll()}>
+            Tümünü iptal
+          </button>
+        )}
+      </div>
+      <div className="panel-body">
+        {data.error && <div className="placeholder down">Veri alınamadı: {data.error}</div>}
+        {!data.error && tab === 'tickets' && (
+          <AgGridReact<Ticket> key="t" {...common} rowData={tickets} columnDefs={ticketCols} getRowId={(p) => String(p.data.ticketId)} />
+        )}
+        {!data.error && tab === 'orders' && (
+          <AgGridReact<Order> key="o" {...common} rowData={orders} columnDefs={orderCols} getRowId={(p) => p.data.orderToken} />
+        )}
+        {!data.error && tab === 'stops' && (
+          <AgGridReact<StopOrder> key="s" {...common} rowData={stops} columnDefs={stopCols} getRowId={(p) => String(p.data.stopOrderId)} />
+        )}
+      </div>
+      {edit?.kind === 'ticket' && accountId != null && (
+        <ReplaceTicketDialog accountId={accountId} t={edit.t} onClose={() => setEdit(null)} />
+      )}
+      {edit?.kind === 'order' && accountId != null && (
+        <ReplaceOrderDialog accountId={accountId} o={edit.o} onClose={() => setEdit(null)} />
+      )}
+    </div>
+  )
+}
+
+function ReplaceTicketDialog({ accountId, t, onClose }: { accountId: number; t: Ticket; onClose: () => void }) {
+  const [spread, setSpread] = useState(String(t.spread))
+  return (
+    <FormDialog
+      title={`Ticket düzelt — ${t.ticker} ${t.side}`}
+      okText="Gönder"
+      onCancel={onClose}
+      onOk={async () => {
+        const v = Number(spread)
+        if (!Number.isFinite(v)) throw new Error('Geçerli bir spread girin')
+        const r = await commands.replaceTicket(accountId, t.ticketId, v)
+        if (r.ok) onClose()
+      }}
+    >
+      <label>
+        Yeni spread (mevcut: {t.spread})
+        <input className="sp-input num" autoFocus value={spread} onChange={(e) => setSpread(e.target.value)} />
+      </label>
+    </FormDialog>
+  )
+}
+
+function ReplaceOrderDialog({ accountId, o, onClose }: { accountId: number; o: Order; onClose: () => void }) {
+  const [price, setPrice] = useState(String(o.price))
+  const [qty, setQty] = useState(String(o.quantity))
+  return (
+    <FormDialog
+      title={`Emir düzelt — ${o.symbol} ${o.side}`}
+      okText="Gönder"
+      onCancel={onClose}
+      onOk={async () => {
+        const p = Number(price.replace(',', '.'))
+        const q = Number(qty)
+        if (!(p > 0)) throw new Error('Geçerli bir fiyat girin')
+        if (!Number.isInteger(q) || q <= 0) throw new Error('Geçerli bir miktar girin')
+        const r = await commands.replaceOrder({
+          accountId, orderToken: o.orderToken, orderbookId: o.orderBookId, channel: o.channel, side: o.side, price: p, qty: q,
+        })
+        if (r.ok) onClose()
+      }}
+    >
+      <label>
+        Fiyat
+        <input className="sp-input num" autoFocus value={price} onChange={(e) => setPrice(e.target.value)} />
+      </label>
+      <label>
+        Miktar
+        <input className="sp-input num" value={qty} onChange={(e) => setQty(e.target.value)} />
+      </label>
+    </FormDialog>
+  )
+}
