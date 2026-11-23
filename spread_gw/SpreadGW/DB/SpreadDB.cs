@@ -383,7 +383,8 @@ namespace SpreadGW.DB
                             {
                                 results.Add(new PairDef()
                                 {
-                                            SpotOBookID = DBUtilSQLT.ReadLong(reader["spotobookid"]),
+                                    PairID = DBUtilSQLT.ReadLong(reader["pairid"]),
+                                    SpotOBookID = DBUtilSQLT.ReadLong(reader["spotobookid"]),
                                     SpotSymbol = DBUtilSQLT.ReadString(reader["spotsymbol"]),
                                     FutureOBookID = DBUtilSQLT.ReadLong(reader["futureobookid"]),
                                     FutureExpireDate = DBUtilSQLT.ReadDate(reader["futureexpiredate"]),

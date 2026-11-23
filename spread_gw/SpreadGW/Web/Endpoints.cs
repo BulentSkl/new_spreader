@@ -141,6 +141,30 @@ public static class Endpoints
         layouts.MapPost("/{id:long}/default", async (long id, ClaimsPrincipal u, WebDb db) =>
             await db.SetDefaultLayoutAsync(u.GetUserId(), id) ? Results.NoContent() : Results.NotFound());
 
+        // ---------------- Admin: pair tanımları ----------------
+        var admin = api.MapGroup("/admin").RequireAuthorization("Admin");
+
+        admin.MapGet("/pairs", async (PairAdmin pa) =>
+            Results.Ok(new { defined = await pa.ListDefinedAsync(), candidates = await pa.ListCandidatesAsync() }));
+
+        admin.MapPost("/pairs", async (AddPairsRequest req, PairAdmin pa, ClaimsPrincipal u) =>
+        {
+            if (req.Items is not { Count: > 0 } || req.Items.Count > 2000) return Results.BadRequest(new { error = "Geçersiz istek." });
+            var (added, rejected) = await pa.AddAsync(req.Items);
+            var (notified, warning) = added > 0 ? await pa.ApplyAsync(u.Identity!.Name!) : (false, null);
+            if (rejected.Count > 0)
+                warning = $"{rejected.Count} kayıt eklenemedi (zaten tanımlı veya orderbook'ta yok)." + (warning is null ? "" : " " + warning);
+            return Results.Ok(new PairChangeResult(added, notified, warning));
+        });
+
+        admin.MapPost("/pairs/delete", async (DeletePairsRequest req, PairAdmin pa, ClaimsPrincipal u) =>
+        {
+            if (req.Ids is not { Count: > 0 } || req.Ids.Count > 2000) return Results.BadRequest(new { error = "Geçersiz istek." });
+            var n = await pa.DeleteAsync(req.Ids);
+            var (notified, warning) = n > 0 ? await pa.ApplyAsync(u.Identity!.Name!) : (false, null);
+            return Results.Ok(new PairChangeResult(n, notified, warning));
+        });
+
         // ---------------- Sağlık ----------------
         api.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.Now }));
     }

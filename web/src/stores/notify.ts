@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type NotifyKind = 'info' | 'success' | 'error'
+export type NotifyKind = 'info' | 'success' | 'warning' | 'error'
 
 export interface Notification {
   id: number

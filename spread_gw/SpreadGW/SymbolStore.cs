@@ -1,6 +1,7 @@
 ﻿using spreadgw;
 using SpreadGW.DB;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection.Emit;
@@ -22,8 +23,10 @@ namespace SpreadGW
             }
         }
 
-        internal Dictionary<string, Symbol> Symbols = new Dictionary<string, Symbol>();
-        internal Dictionary<long, Symbol> SymbolsByID = new Dictionary<long, Symbol>();
+        // Engine orderbook tablosunu çalışırken doldurabildiği için Refresh() ile yeniden okunabilir;
+        // fiyat thread'leri eşzamanlı okuduğundan concurrent koleksiyon kullanılır.
+        internal ConcurrentDictionary<string, Symbol> Symbols = new ConcurrentDictionary<string, Symbol>();
+        internal ConcurrentDictionary<long, Symbol> SymbolsByID = new ConcurrentDictionary<long, Symbol>();
         //internal Dictionary<string, Symbol> Futures = new Dictionary<string, Symbol>();
 
         internal void AddSymbol(OrderBookDef def)
@@ -39,12 +42,24 @@ namespace SpreadGW
                 PriceMultiplier = (decimal)Math.Pow(10, def.DecimalInPrice),
                 ContractSize = def.ContractSize
             };
-            try
+            if (SymbolsByID.TryGetValue(def.OrderBookID, out var existing))
             {
-                Symbols.Add(def.Symbol, symbol);
-                SymbolsByID.Add(def.OrderBookID, symbol);
+                if (existing.Code == def.Symbol)
+                {
+                    // Aynı kontrat: tanım alanlarını güncelle, fiyatları koru (SpreadPair'ler bu nesneyi tutar)
+                    existing.ExpireDate = symbol.ExpireDate;
+                    existing.ProductType = symbol.ProductType;
+                    existing.UnderOrderBookID = symbol.UnderOrderBookID;
+                    existing.MonthCode = symbol.MonthCode;
+                    existing.PriceMultiplier = symbol.PriceMultiplier;
+                    existing.ContractSize = symbol.ContractSize;
+                    return;
+                }
+                // Orderbook ID başka koda geçmiş: eski kaydı kaldır
+                Symbols.TryRemove(new KeyValuePair<string, Symbol>(existing.Code, existing));
             }
-            catch { }
+            Symbols[def.Symbol] = symbol;
+            SymbolsByID[def.OrderBookID] = symbol;
         }
 
         public Symbol GetSymbolByOrderBookID(long orderBookID)
@@ -111,6 +126,7 @@ namespace SpreadGW
             return null;
         }
 
+        /// <summary>Orderbook tanımlarını DB'den (yeniden) okur; mevcut semboller korunur/güncellenir.</summary>
         internal void Init()
         {
             var bookDefs = SpreadDB.Instance.GetOrderBooks();

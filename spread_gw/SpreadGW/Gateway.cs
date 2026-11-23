@@ -839,8 +839,14 @@ namespace SpreadGW
         /// <summary>Pair tanımlarını DB'den yeniden yükler (admin).</summary>
         public async Task<CommandResult> ReloadPairsAsync()
         {
-            try { LoadPairs(); }
+            try
+            {
+                // Engine orderbook tablosunu çalışırken doldurmuş olabilir: önce sembolleri tazele
+                SymbolStore.Instance.Init();
+                LoadPairs();
+            }
             catch (Exception ex) { return CommandResult.Fail("Pair'ler yüklenemedi: " + ex.Message); }
+            web.PairsChanged();
             return Result(await _engine.GenericMsgAsync("reload_pairs", ""));
         }
 

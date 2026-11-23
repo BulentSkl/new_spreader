@@ -161,6 +161,15 @@
 }
 .toast.success { border-left-color: var(--sp-up); }
 .toast.error { border-left-color: var(--sp-down); }
+.toast.warning { border-left-color: var(--sp-warn); }
+
+/* Pairs (admin) */
+.pairlist-split { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--sp-border); }
+@container (max-width: 760px) { .pairlist-split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+.pairlist-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sp-surface); }
+.pairlist-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--sp-border); }
+.pairlist-grid { flex: 1; min-height: 0; }
+.row-dim { opacity: .55; }
 .toast-title { font-weight: 600; }
 .toast-detail { color: var(--sp-text-muted); font-size: 12px; margin-top: 2px; }
 .toast-x { position: absolute; right: 8px; top: 10px; color: var(--sp-text-dim); }

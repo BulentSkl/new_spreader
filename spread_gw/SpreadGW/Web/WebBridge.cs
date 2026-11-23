@@ -39,6 +39,8 @@ public static class HubEvents
     public const string BackOfficePositions = "backOfficePositions";
     public const string LadderSnapshot = "ladderSnapshot";
     public const string LadderDelta = "ladderDelta";
+    /// <summary>Pair tanımları değişti; istemci /api/market/pairs'i yeniden çeker.</summary>
+    public const string PairsChanged = "pairsChanged";
 }
 
 /// <summary>
@@ -65,6 +67,7 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
     public void PublishTick(PairTick tick) => _pendingPairs[tick.PairId] = tick;
 
     public void MarketTime(long seconds) => Send(HubGroups.Market, HubEvents.MarketTime, seconds);
+    public void PairsChanged() => Send(HubGroups.Market, HubEvents.PairsChanged, DateTime.Now);
 
     public Task LadderSnapshotTo(string connectionId, LadderSnapshotDto snap) =>
         hub.Clients.Client(connectionId).SendAsync(HubEvents.LadderSnapshot, snap);

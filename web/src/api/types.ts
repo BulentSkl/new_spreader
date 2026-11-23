@@ -201,3 +201,35 @@ export interface AccountSnapshot {
   margins: Margin[]
   stopOrders: StopOrder[]
 }
+
+// ---------------- Admin: pair tanımları ----------------
+
+export interface PairDefRow {
+  pairId: number
+  pairType: number
+  spotOrderbookId: number
+  spotSymbol: string
+  futureOrderbookId: number
+  futureSymbol: string
+  futureExpireDate: string | null
+  expired: boolean
+  bookMissing: boolean
+}
+
+/** pairType 1 (vadeli↔vadeli) için spot* alanları yakın vadeli kontrattır */
+export interface PairCandidate {
+  pairType: number
+  underlying: string
+  spotOrderbookId: number
+  spotSymbol: string
+  spotExpireDate: string | null
+  futureOrderbookId: number
+  futureSymbol: string
+  futureExpireDate: string
+}
+
+export interface PairChangeResult {
+  count: number
+  engineNotified: boolean
+  warning: string | null
+}

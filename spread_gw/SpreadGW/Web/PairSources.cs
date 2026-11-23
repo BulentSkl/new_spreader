@@ -91,6 +91,18 @@ public sealed class DemoPairFeed(NpgsqlDataSource ds, WebBridge bridge, ILogger<
             Yld(fb, sa), Yld(fa, sb), Yld(fb, sb), Yld(fa, sa));
     }
 
+    /// <summary>Admin pair değişikliğinden sonra tanımları yeniden okur.</summary>
+    public async Task ReloadAsync()
+    {
+        var fresh = new DemoPairFeed(ds, bridge, log);
+        await fresh.LoadAsync(CancellationToken.None);
+        lock (_lock)
+        {
+            foreach (var id in _pairs.Keys.Where(k => !fresh._pairs.ContainsKey(k)).ToList()) _pairs.Remove(id);
+            foreach (var (id, st) in fresh._pairs) _pairs.TryAdd(id, st);
+        }
+    }
+
     private async Task LoadAsync(CancellationToken ct)
     {
         await using var cmd = ds.CreateCommand(@"

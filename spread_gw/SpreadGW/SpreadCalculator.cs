@@ -18,71 +18,84 @@ namespace SpreadGW
         public event EventHandler<SpreadPair> OnSpreadCalculated;
 
 
-        private Dictionary<long, List<SpreadPair>> book_pairs = new Dictionary<long, List<SpreadPair>>();
-        private List<SpreadPair> pairs = new List<SpreadPair>();
+        // Yeniden yüklemede değiştirilmez; yeni koleksiyonlar kurulup referans atomik olarak değiştirilir
+        // (fiyat thread'i Calculate içinde eski kopyayı güvenle okumaya devam edebilir).
+        private volatile Dictionary<long, List<SpreadPair>> book_pairs = new Dictionary<long, List<SpreadPair>>();
+        private volatile List<SpreadPair> pairs = new List<SpreadPair>();
+        private readonly object set_lock = new object();
 
         public List<SpreadPair> Pairs
         {
             get { return pairs.ToList(); }
         }
 
+        /// <summary>
+        /// Aktif pair listesini verilen tanımlarla eşitler: yeni pair'ler eklenir, listede olmayanlar
+        /// (silinmiş/vadesi geçmiş) çıkarılır, mevcutlar korunur (son fiyatlarıyla birlikte).
+        /// </summary>
         public List<SpreadPair> SetPairs(List<PairDef> pair_list)
         {
-            var changed_pairs = new List<SpreadPair>();
+            lock (set_lock)
+            {
+                var changed_pairs = new List<SpreadPair>();
 
-            var settle_dates = SpreadDB.Instance.GetSettleDates();
-            if (settle_dates == null)
+                var settle_dates = SpreadDB.Instance.GetSettleDates();
+                if (settle_dates == null)
                     settle_dates = new List<SettleDate>();
 
-            foreach (var pdef in pair_list)
-            {
-                var existing = pairs.Find(p => p.SpotSymbol.Code == pdef.SpotSymbol && p.FutureSymbol.Code == pdef.FutureSymbol);
-                if (existing != null)
+                var old_by_id = new Dictionary<long, SpreadPair>();
+                foreach (var p in pairs) old_by_id[p.PairID] = p;
+
+                var new_pairs = new List<SpreadPair>();
+                var new_book_pairs = new Dictionary<long, List<SpreadPair>>();
+
+                foreach (var pdef in pair_list)
                 {
-                    var settle_date = settle_dates.FirstOrDefault(s => s.expire_date == existing.FutureSymbol.ExpireDate)?.settle_date ?? existing.FutureSymbol.ExpireDate;
-                    var days_to_expire = (int)settle_date.Subtract(DateTime.Now.Date).TotalDays;
-                    if (existing.DaysToExpire != days_to_expire)
+                    if (pdef.Deleted != 0 || pdef.FutureExpireDate < DateTime.Now.Date)
+                        continue;
+
+                    var spot_sym = SymbolStore.Instance.GetSymbolByOrderBookID(pdef.SpotOBookID);
+                    var fut_sym = SymbolStore.Instance.GetSymbolByOrderBookID(pdef.FutureOBookID);
+                    if (fut_sym == null || spot_sym == null)
                     {
-                        existing.DaysToExpire = days_to_expire;
-                        changed_pairs.Add(existing);
+                        AppLogger.Instance.Log("WARNING", $"Pair not added, symbol not found: {pdef.SpotSymbol} / {pdef.FutureSymbol}");
+                        continue;
                     }
-                    continue;
+
+                    var settle_date = settle_dates.FirstOrDefault(s => s.expire_date == fut_sym.ExpireDate)?.settle_date ?? fut_sym.ExpireDate;
+                    var days_to_expire = (int)settle_date.Subtract(DateTime.Now.Date).TotalDays;
+
+                    SpreadPair pair_f;
+                    if (old_by_id.TryGetValue(pdef.PairID, out var existing)
+                        && existing.SpotSymbol == spot_sym && existing.FutureSymbol == fut_sym)
+                    {
+                        pair_f = existing;
+                        if (existing.DaysToExpire != days_to_expire)
+                        {
+                            existing.DaysToExpire = days_to_expire;
+                            changed_pairs.Add(existing);
+                        }
+                    }
+                    else
+                    {
+                        pair_f = new SpreadPair(pdef.PairID, spot_sym, fut_sym, days_to_expire);
+                        pair_f.PairType = pdef.PairType;
+                        changed_pairs.Add(pair_f);
+                    }
+
+                    new_pairs.Add(pair_f);
+                    foreach (var ob in new[] { spot_sym.OrderBookID, fut_sym.OrderBookID })
+                    {
+                        if (!new_book_pairs.TryGetValue(ob, out var list))
+                            new_book_pairs[ob] = list = new List<SpreadPair>();
+                        if (!list.Contains(pair_f)) list.Add(pair_f);
+                    }
                 }
 
-                if (pdef.FutureExpireDate < DateTime.Now.Date)
-                    continue;
-                //var spot_sym = SymbolStore.Instance.GetSpotSymbol(pdef.SpotSymbol);
-                //var fut_sym = SymbolStore.Instance.GetSymbolByCode(pdef.FutureSymbol);
-                var spot_sym = SymbolStore.Instance.GetSymbolByOrderBookID(pdef.SpotOBookID);
-                var fut_sym = SymbolStore.Instance.GetSymbolByOrderBookID(pdef.FutureOBookID);
-
-                if (fut_sym == null || spot_sym == null)
-                {
-                    AppLogger.Instance.Log("WARNING", $"Pair not added, symbol not found: {pdef.SpotSymbol} / {pdef.FutureSymbol}");
-                    continue;
-                }
-
-                var SettleDate = settle_dates.FirstOrDefault(s => s.expire_date == fut_sym.ExpireDate)?.settle_date ?? fut_sym.ExpireDate;
-                var new_days_to_expire = (int)SettleDate.Subtract(DateTime.Now.Date).TotalDays;
-                SpreadPair pair_f = new SpreadPair(pdef.PairID, spot_sym, fut_sym, new_days_to_expire);
-                pair_f.PairType = pdef.PairType;
-                pairs.Add(pair_f);
-                changed_pairs.Add(pair_f);
-
-                if (!book_pairs.ContainsKey(spot_sym.OrderBookID))
-                    book_pairs.Add(spot_sym.OrderBookID, new List<SpreadPair>());
-
-                if (!book_pairs.ContainsKey(fut_sym.OrderBookID))
-                    book_pairs.Add(fut_sym.OrderBookID, new List<SpreadPair>());
-
-                if (!book_pairs[spot_sym.OrderBookID].Exists(px => px.SpotSymbol.Code == spot_sym.Code && px.FutureSymbol.Code == fut_sym.Code))
-                    book_pairs[spot_sym.OrderBookID].Add(pair_f);
-
-                if (!book_pairs[fut_sym.OrderBookID].Exists(px => px.SpotSymbol.Code == spot_sym.Code && px.FutureSymbol.Code == fut_sym.Code))
-                    book_pairs[fut_sym.OrderBookID].Add(pair_f);
+                pairs = new_pairs;
+                book_pairs = new_book_pairs;
+                return changed_pairs;
             }
-
-            return changed_pairs;
         }
 
         private void CalculatePair(SpreadPair pair, bool IsInitializing = false)

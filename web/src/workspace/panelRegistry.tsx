@@ -6,6 +6,7 @@ import { Trader } from '../panels/Trader'
 import { OMS } from '../panels/OMS'
 import { Positions } from '../panels/Positions'
 import { AccSummary } from '../panels/AccSummary'
+import { PairList } from '../panels/PairList'
 
 export interface PanelDef {
   /** dockview component id; layout JSON'una yazılır — değiştirilmemeli */
@@ -46,7 +47,7 @@ export const PANELS: PanelDef[] = [
   { id: 'RVTRatios', title: 'RVT Ratios', category: 'Bot', multi: false, ...ph(5) },
 
   { id: 'PairGroups', title: 'Pair Groups', category: 'Tanımlar', multi: false, ...ph(5) },
-  { id: 'PairList', title: 'Pairs', category: 'Tanımlar', multi: false, adminOnly: true, ...ph(5) },
+  { id: 'PairList', title: 'Pairs', category: 'Tanımlar', component: PairList, multi: false, adminOnly: true, minimumWidth: 420 },
   { id: 'SettleDates', title: 'Settle Dates', category: 'Tanımlar', multi: false, adminOnly: true, ...ph(5) },
 ]
 

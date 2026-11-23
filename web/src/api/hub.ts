@@ -32,11 +32,13 @@ export interface ServerEvents {
   backOfficePositions: { accountId: number; market: string; items: unknown[] }
   ladderSnapshot: LadderSnapshot
   ladderDelta: LadderDelta
+  /** Pair tanımları değişti (admin ekledi/sildi) */
+  pairsChanged: string
 }
 type EventName = keyof ServerEvents
 const EVENT_NAMES: EventName[] = [
   'pairs', 'marketTime', 'ticket', 'order', 'pairPosition', 'symbolPositions', 'positionsReloaded',
-  'margin', 'job', 'stopOrder', 'backOfficePositions', 'ladderSnapshot', 'ladderDelta',
+  'margin', 'job', 'stopOrder', 'backOfficePositions', 'ladderSnapshot', 'ladderDelta', 'pairsChanged',
 ]
 
 const handlers = new Map<EventName, Set<(data: never) => void>>()
@@ -142,3 +144,4 @@ export async function stopHub() {
 // Çekirdek abonelikler
 onServerEvent('pairs', (batch) => useMarket.getState().applyTicks(batch))
 onServerEvent('marketTime', (t) => useConnection.getState().setMarketTime(t))
+onServerEvent('pairsChanged', () => void useMarket.getState().loadPairs())

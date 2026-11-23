@@ -33,6 +33,7 @@ namespace SpreadGW
             builder.Services.AddSingleton(NpgsqlDataSource.Create(connStr));
             builder.Services.AddSingleton<WebDb>();
             builder.Services.AddSingleton<WebBridge>();
+            builder.Services.AddSingleton<PairAdmin>();
             builder.Services.AddHostedService<PushService>();
 
             // Gateway:Enabled=false → yalnızca web katmanı (engine/aracı kurum bağlantısı yok).
