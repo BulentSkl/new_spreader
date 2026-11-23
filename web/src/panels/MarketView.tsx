@@ -62,7 +62,7 @@ const numCol = (field: keyof Row, headerName: string, digits: number, extra?: Pa
   type: 'numeric',
   valueFormatter: fmt(digits),
   cellClass: 'num',
-  width: 84,
+  initialWidth: 84,
   enableCellChangeFlash: true,
   ...extra,
 })
@@ -70,8 +70,8 @@ const numCol = (field: keyof Row, headerName: string, digits: number, extra?: Pa
 function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
   const s = mode
   return [
-    { field: 'spotSymbol', headerName: 'Ticker', pinned: 'left', width: 100, cellClass: 'num', sort: 'asc' },
-    { field: 'futureSymbol', headerName: 'Future', width: 130, cellClass: 'num muted' },
+    { field: 'spotSymbol', headerName: 'Ticker', initialPinned: 'left', initialWidth: 100, cellClass: 'num', initialSort: 'asc' },
+    { field: 'futureSymbol', headerName: 'Future', initialWidth: 130, cellClass: 'num muted' },
     numCol(`bidYield${s}`, 'B.Yld', 2, { colId: 'bidYield', cellClass: yieldClass }),
     numCol(`bidSpread${s}`, 'Bid', 0, { colId: 'bidSpread' }),
     numCol(`askSpread${s}`, 'Ask', 0, { colId: 'askSpread' }),
@@ -83,12 +83,12 @@ function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
     {
       field: 'futureExpireDate',
       headerName: 'Exp.Date',
-      width: 100,
+      initialWidth: 100,
       type: 'numeric',
       cellClass: 'num muted',
       valueFormatter: (p) => (p.value ? new Date(p.value).toLocaleDateString('tr-TR') : ''),
     },
-    { field: 'daysToExpire', headerName: 'Gün', width: 64, type: 'numeric', cellClass: 'num muted' },
+    { field: 'daysToExpire', headerName: 'Gün', initialWidth: 64, type: 'numeric', cellClass: 'num muted' },
   ]
 }
 

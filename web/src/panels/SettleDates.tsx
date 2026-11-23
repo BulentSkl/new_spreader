@@ -134,12 +134,12 @@ export function SettleDates({ api, params }: IDockviewPanelProps<SettleDatesPara
 
   const cols = useMemo<ColDef<Row>[]>(
     () => [
-      { field: 'expireDate', headerName: 'Vade', width: 110, type: 'numeric', cellClass: 'num', valueFormatter: (p) => fmt(p.value), sort: 'asc' },
+      { field: 'expireDate', headerName: 'Vade', initialWidth: 110, type: 'numeric', cellClass: 'num', valueFormatter: (p) => fmt(p.value), initialSort: 'asc' },
       {
         field: 'settleDate',
         headerName: 'Takas ✎',
         headerTooltip: 'Düzenlemek için çift tıklayın',
-        width: 120,
+        initialWidth: 120,
         type: 'numeric',
         editable: true,
         cellEditor: 'agDateStringCellEditor',
@@ -150,18 +150,18 @@ export function SettleDates({ api, params }: IDockviewPanelProps<SettleDatesPara
         colId: 'diff',
         headerName: 'Fark',
         headerTooltip: 'Takas − vade (takvim günü)',
-        width: 64,
+        initialWidth: 64,
         type: 'numeric',
         cellClass: 'num muted',
         valueGetter: (p) => (p.data?.settleDate ? diffDays(p.data.expireDate, p.data.settleDate) : null),
         valueFormatter: (p) => (p.value == null ? '' : `+${p.value}g`),
       },
-      { field: 'contracts', headerName: 'Kontrat', width: 80, type: 'numeric', cellClass: 'num muted' },
-      { field: 'pairs', headerName: 'Pair', width: 64, type: 'numeric', cellClass: 'num muted' },
+      { field: 'contracts', headerName: 'Kontrat', initialWidth: 80, type: 'numeric', cellClass: 'num muted' },
+      { field: 'pairs', headerName: 'Pair', initialWidth: 64, type: 'numeric', cellClass: 'num muted' },
       {
         colId: 'actions',
         headerName: '',
-        flex: 1,
+        initialFlex: 1,
         minWidth: 60,
         sortable: false,
         cellRenderer: (p: ICellRendererParams<Row>) =>

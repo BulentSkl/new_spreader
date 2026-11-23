@@ -145,13 +145,13 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
 
   const defCols = useMemo<ColDef<PairDefRow>[]>(
     () => [
-      { field: 'pairId', headerName: 'ID', width: 70, type: 'numeric', cellClass: 'num muted' },
-      { field: 'spotSymbol', headerName: kind === 1 ? 'Yakın' : 'Spot', width: kind === 1 ? 120 : 90, cellClass: 'num', sort: 'asc' },
-      { field: 'futureSymbol', headerName: kind === 1 ? 'Uzak' : 'Vadeli', width: 120, cellClass: 'num' },
+      { field: 'pairId', headerName: 'ID', initialWidth: 70, type: 'numeric', cellClass: 'num muted' },
+      { field: 'spotSymbol', headerName: kind === 1 ? 'Yakın' : 'Spot', initialWidth: kind === 1 ? 120 : 90, cellClass: 'num', initialSort: 'asc' },
+      { field: 'futureSymbol', headerName: kind === 1 ? 'Uzak' : 'Vadeli', initialWidth: 120, cellClass: 'num' },
       {
         field: 'futureExpireDate',
         headerName: 'Vade',
-        width: 92,
+        initialWidth: 92,
         type: 'numeric',
         cellClass: 'num',
         valueFormatter: (p) => fmtDate(p.value),
@@ -160,7 +160,7 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
       {
         colId: 'days',
         headerName: 'Gün',
-        width: 56,
+        initialWidth: 56,
         type: 'numeric',
         cellClass: 'num muted',
         valueGetter: (p) => daysTo(p.data?.futureExpireDate),
@@ -168,7 +168,7 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
       {
         colId: 'state',
         headerName: 'Durum',
-        flex: 1,
+        initialFlex: 1,
         minWidth: 90,
         valueGetter: (p) => (p.data?.expired ? 'Vadesi geçti' : p.data?.bookMissing ? "Orderbook'ta yok" : 'Aktif'),
         cellClass: (p) => (p.value === 'Aktif' ? 'cell-up' : p.value === 'Vadesi geçti' ? 'muted' : 'cell-down'),
@@ -179,15 +179,15 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
 
   const candCols = useMemo<ColDef<PairCandidate>[]>(
     () => [
-      { field: 'spotSymbol', headerName: kind === 1 ? 'Yakın' : 'Spot', width: kind === 1 ? 120 : 90, cellClass: 'num', sort: 'asc' },
+      { field: 'spotSymbol', headerName: kind === 1 ? 'Yakın' : 'Spot', initialWidth: kind === 1 ? 120 : 90, cellClass: 'num', initialSort: 'asc' },
       ...(kind === 1
-        ? [{ field: 'spotExpireDate', headerName: 'Yakın vade', width: 92, type: 'numeric', cellClass: 'num', valueFormatter: (p) => fmtDate(p.value) } as ColDef<PairCandidate>]
+        ? [{ field: 'spotExpireDate', headerName: 'Yakın vade', initialWidth: 92, type: 'numeric', cellClass: 'num', valueFormatter: (p) => fmtDate(p.value) } as ColDef<PairCandidate>]
         : []),
-      { field: 'futureSymbol', headerName: kind === 1 ? 'Uzak' : 'Vadeli', width: 120, cellClass: 'num' },
+      { field: 'futureSymbol', headerName: kind === 1 ? 'Uzak' : 'Vadeli', initialWidth: 120, cellClass: 'num' },
       {
         field: 'futureExpireDate',
         headerName: kind === 1 ? 'Uzak vade' : 'Vade',
-        width: 92,
+        initialWidth: 92,
         type: 'numeric',
         cellClass: 'num',
         valueFormatter: (p) => fmtDate(p.value),
@@ -196,7 +196,7 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
       {
         colId: 'days',
         headerName: 'Gün',
-        flex: 1,
+        initialFlex: 1,
         minWidth: 60,
         type: 'numeric',
         cellClass: 'num muted',

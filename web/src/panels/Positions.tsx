@@ -97,22 +97,22 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
       {
         colId: 'pair',
         headerName: 'Pozisyon',
-        width: 120,
+        initialWidth: 120,
         cellClass: 'num',
         valueGetter: (p) => {
           const r = p.data && pairById.get(p.data.pairId)
           return r ? pairDisplayName(r) : `#${p.data?.pairId}`
         },
-        sort: 'asc',
+        initialSort: 'asc',
       },
-      { field: 'futureQty', headerName: 'Vadeli', width: 80, type: 'numeric', cellClass: plClass },
-      { field: 'spotQty', headerName: 'Spot', width: 90, type: 'numeric', cellClass: plClass },
-      { field: 'avgSpread', headerName: 'Ort.Spd', width: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
-      { field: 'adjAvgSpread', headerName: 'Düz.Ort.', width: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
+      { field: 'futureQty', headerName: 'Vadeli', initialWidth: 80, type: 'numeric', cellClass: plClass },
+      { field: 'spotQty', headerName: 'Spot', initialWidth: 90, type: 'numeric', cellClass: plClass },
+      { field: 'avgSpread', headerName: 'Ort.Spd', initialWidth: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
+      { field: 'adjAvgSpread', headerName: 'Düz.Ort.', initialWidth: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
       {
         colId: 'curSpread',
         headerName: 'Cur.Spd',
-        width: 80,
+        initialWidth: 80,
         type: 'numeric',
         cellClass: 'num muted',
         valueGetter: (p) => {
@@ -124,26 +124,26 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
       {
         field: 'lastUpdate',
         headerName: 'Güncelleme',
-        width: 130,
+        initialWidth: 130,
         type: 'numeric',
         cellClass: 'num muted',
         valueFormatter: (p) => (p.value ? new Date(p.value).toLocaleString('tr-TR') : ''),
       },
-      { field: 'errorMessage', headerName: 'Hata', flex: 1, minWidth: 100, cellClass: 'cell-down' },
+      { field: 'errorMessage', headerName: 'Hata', initialFlex: 1, minWidth: 100, cellClass: 'cell-down' },
     ],
     [pairById],
   )
 
   const symCols = useMemo<ColDef<SymRow>[]>(
     () => [
-      { field: 'symbol', headerName: 'Sembol', width: 120, cellClass: 'num', sort: 'asc' },
-      { field: 'market', headerName: 'Piyasa', width: 70, valueFormatter: (p) => (p.value === 'V' ? 'VİOP' : 'Spot') },
-      { field: 'side', headerName: 'Yön', width: 60, cellClass: (p) => (p.value === 'B' ? 'cell-up' : 'cell-down'), valueFormatter: (p) => (p.value === 'B' ? 'Long' : 'Short') },
-      { field: 'openQty', headerName: 'Miktar', width: 90, type: 'numeric', cellClass: 'num' },
-      { field: 'avgPrice', headerName: 'Ort.Fiyat', width: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
-      { field: 'last', headerName: 'Son', width: 84, type: 'numeric', cellClass: 'num muted', valueFormatter: fmtNum(2) },
-      { field: 'pl', headerName: 'K/Z', width: 110, type: 'numeric', cellClass: plClass, valueFormatter: fmtNum(0) },
-      { field: 'posSize', headerName: 'Poz.Büyüklüğü', flex: 1, minWidth: 110, type: 'numeric', cellClass: 'num muted', valueFormatter: fmtNum(0) },
+      { field: 'symbol', headerName: 'Sembol', initialWidth: 120, cellClass: 'num', initialSort: 'asc' },
+      { field: 'market', headerName: 'Piyasa', initialWidth: 70, valueFormatter: (p) => (p.value === 'V' ? 'VİOP' : 'Spot') },
+      { field: 'side', headerName: 'Yön', initialWidth: 60, cellClass: (p) => (p.value === 'B' ? 'cell-up' : 'cell-down'), valueFormatter: (p) => (p.value === 'B' ? 'Long' : 'Short') },
+      { field: 'openQty', headerName: 'Miktar', initialWidth: 90, type: 'numeric', cellClass: 'num' },
+      { field: 'avgPrice', headerName: 'Ort.Fiyat', initialWidth: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
+      { field: 'last', headerName: 'Son', initialWidth: 84, type: 'numeric', cellClass: 'num muted', valueFormatter: fmtNum(2) },
+      { field: 'pl', headerName: 'K/Z', initialWidth: 110, type: 'numeric', cellClass: plClass, valueFormatter: fmtNum(0) },
+      { field: 'posSize', headerName: 'Poz.Büyüklüğü', initialFlex: 1, minWidth: 110, type: 'numeric', cellClass: 'num muted', valueFormatter: fmtNum(0) },
     ],
     [],
   )

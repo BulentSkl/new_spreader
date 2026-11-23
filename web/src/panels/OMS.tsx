@@ -115,33 +115,33 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
 
   const ticketCols = useMemo<ColDef<Ticket>[]>(
     () => [
-      { field: 'ticketId', headerName: 'T.ID', width: 110, type: 'numeric', cellClass: 'num muted' },
-      { field: 'timeStamp', headerName: 'Zaman', width: 84, type: 'numeric', valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
-      { field: 'ticker', headerName: 'Ticker', width: 100, cellClass: 'num' },
-      { field: 'side', headerName: 'Yön', width: 64, cellClass: sideClass },
-      { field: 'execType', headerName: 'Tip', width: 56, valueFormatter: (p) => (p.value === 1 ? 'LM' : 'MM') },
-      { field: 'quantity', headerName: 'Lot', width: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'spread', headerName: 'Px', width: 72, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(0) },
-      { field: 'avgSpread', headerName: 'Ort. Px', width: 80, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
+      { field: 'ticketId', headerName: 'T.ID', initialWidth: 110, type: 'numeric', cellClass: 'num muted' },
+      { field: 'timeStamp', headerName: 'Zaman', initialWidth: 84, type: 'numeric', valueFormatter: fmtTime, cellClass: 'num', initialSort: 'desc' },
+      { field: 'ticker', headerName: 'Ticker', initialWidth: 100, cellClass: 'num' },
+      { field: 'side', headerName: 'Yön', initialWidth: 64, cellClass: sideClass },
+      { field: 'execType', headerName: 'Tip', initialWidth: 56, valueFormatter: (p) => (p.value === 1 ? 'LM' : 'MM') },
+      { field: 'quantity', headerName: 'Lot', initialWidth: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'cumQty', headerName: 'Gerç.', initialWidth: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'leavesQty', headerName: 'Kalan', initialWidth: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'spread', headerName: 'Px', initialWidth: 72, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(0) },
+      { field: 'avgSpread', headerName: 'Ort. Px', initialWidth: 80, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
       {
         colId: 'curSpread',
         headerName: 'Cur.Spd',
-        width: 80,
+        initialWidth: 80,
         type: 'numeric',
         cellClass: 'num muted',
         valueGetter: (p) => (p.data ? currentSpread(p.data) : null),
         valueFormatter: fmtNum(0),
       },
-      { field: 'status', headerName: 'Durum', width: 96, cellClass: (p) => statusClass(p.value) },
-      { field: 'reason', headerName: 'Açıklama', flex: 1, minWidth: 120, cellClass: 'muted' },
-      { field: 'owner', headerName: 'Kullanıcı', width: 90, cellClass: 'muted' },
+      { field: 'status', headerName: 'Durum', initialWidth: 96, cellClass: (p) => statusClass(p.value) },
+      { field: 'reason', headerName: 'Açıklama', initialFlex: 1, minWidth: 120, cellClass: 'muted' },
+      { field: 'owner', headerName: 'Kullanıcı', initialWidth: 90, cellClass: 'muted' },
       {
         colId: 'act',
         headerName: '',
-        width: 124,
-        pinned: 'right',
+        initialWidth: 124,
+        initialPinned: 'right',
         sortable: false,
         cellRenderer: (p: ICellRendererParams<Ticket>) =>
           p.data && !DONE_TICKET.has(p.data.status) && p.data.leavesQty > 0 ? (
@@ -157,23 +157,23 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
 
   const orderCols = useMemo<ColDef<Order>[]>(
     () => [
-      { field: 'timeStamp', headerName: 'Zaman', width: 84, type: 'numeric', valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
-      { field: 'symbol', headerName: 'Sembol', width: 120, cellClass: 'num' },
-      { field: 'side', headerName: 'Yön', width: 60, cellClass: sideClass },
-      { field: 'quantity', headerName: 'Lot', width: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'price', headerName: 'Fiyat', width: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(2) },
-      { field: 'avgPrice', headerName: 'Ort. Fiyat', width: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
-      { field: 'orderStatus', headerName: 'Durum', width: 110 },
-      { field: 'description', headerName: 'Açıklama', flex: 1, minWidth: 120, cellClass: 'muted' },
-      { field: 'orderToken', headerName: 'Token', width: 120, cellClass: 'num muted' },
-      { field: 'ticketId', headerName: 'T.ID', width: 110, type: 'numeric', cellClass: 'num muted' },
+      { field: 'timeStamp', headerName: 'Zaman', initialWidth: 84, type: 'numeric', valueFormatter: fmtTime, cellClass: 'num', initialSort: 'desc' },
+      { field: 'symbol', headerName: 'Sembol', initialWidth: 120, cellClass: 'num' },
+      { field: 'side', headerName: 'Yön', initialWidth: 60, cellClass: sideClass },
+      { field: 'quantity', headerName: 'Lot', initialWidth: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'cumQty', headerName: 'Gerç.', initialWidth: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'leavesQty', headerName: 'Kalan', initialWidth: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'price', headerName: 'Fiyat', initialWidth: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(2) },
+      { field: 'avgPrice', headerName: 'Ort. Fiyat', initialWidth: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
+      { field: 'orderStatus', headerName: 'Durum', initialWidth: 110 },
+      { field: 'description', headerName: 'Açıklama', initialFlex: 1, minWidth: 120, cellClass: 'muted' },
+      { field: 'orderToken', headerName: 'Token', initialWidth: 120, cellClass: 'num muted' },
+      { field: 'ticketId', headerName: 'T.ID', initialWidth: 110, type: 'numeric', cellClass: 'num muted' },
       {
         colId: 'act',
         headerName: '',
-        width: 124,
-        pinned: 'right',
+        initialWidth: 124,
+        initialPinned: 'right',
         sortable: false,
         cellRenderer: (p: ICellRendererParams<Order>) =>
           p.data && !isOrderDone(p.data) ? (
@@ -189,20 +189,20 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
 
   const stopCols = useMemo<ColDef<StopOrder>[]>(
     () => [
-      { field: 'stopOrderId', headerName: 'ID', width: 110, type: 'numeric', cellClass: 'num muted' },
+      { field: 'stopOrderId', headerName: 'ID', initialWidth: 110, type: 'numeric', cellClass: 'num muted' },
       {
         colId: 'symbol',
         headerName: 'Sembol',
-        width: 120,
+        initialWidth: 120,
         cellClass: 'num',
         valueGetter: (p) => (p.data ? (symbols.get(p.data.orderbookId)?.code ?? `#${p.data.orderbookId}`) : ''),
       },
-      { field: 'side', headerName: 'Yön', width: 60, cellClass: sideClass },
-      { field: 'qty', headerName: 'Lot', width: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'side', headerName: 'Yön', initialWidth: 60, cellClass: sideClass },
+      { field: 'qty', headerName: 'Lot', initialWidth: 70, type: 'numeric', cellClass: 'num' },
       {
         colId: 'rule',
         headerName: 'Kural',
-        flex: 1,
+        initialFlex: 1,
         valueGetter: (p) => {
           const s = p.data
           if (!s) return ''
@@ -210,12 +210,12 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
           return `Fiyat ${s.side === 'B' ? '≥' : '≤'} ${s.ruleValue}`
         },
       },
-      { field: 'status', headerName: 'Durum', width: 90, valueFormatter: (p) => (p.value === 1 ? 'Aktif' : 'Pasif') },
+      { field: 'status', headerName: 'Durum', initialWidth: 90, valueFormatter: (p) => (p.value === 1 ? 'Aktif' : 'Pasif') },
       {
         colId: 'act',
         headerName: '',
-        width: 70,
-        pinned: 'right',
+        initialWidth: 70,
+        initialPinned: 'right',
         sortable: false,
         cellRenderer: (p: ICellRendererParams<StopOrder>) =>
           p.data?.status === 1 ? (
