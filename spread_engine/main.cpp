@@ -1220,11 +1220,20 @@ int main(int argc, char *argv[])
 
     std::cout << "Starting main loop..." << std::endl;
     app_logger->info("Starting main loop...");
+    auto last_diag = std::chrono::steady_clock::now();
     while (running)
     {
         //  loop_counter++;
         uint64_t now = rte_get_timer_cycles();
         main_loop_tick(now, last_ts, hz);
+
+        // Teşhis: 10 sn'de bir partition başına multicast/işleme sayaçları
+        if (std::chrono::steady_clock::now() - last_diag >= std::chrono::seconds(10))
+        {
+            last_diag = std::chrono::steady_clock::now();
+            for (auto &pt : partitions)
+                pt->LogDiagnostics();
+        }
         // std::this_thread::yield();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

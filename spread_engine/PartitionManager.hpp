@@ -67,9 +67,11 @@ public:
 
     void processPacket(uint8_t *payload, uint16_t len, bool logPacket = true)
     {
+        diag_packets_.fetch_add(1, std::memory_order_relaxed);
         // Eğer henüz snapshot yüklenmemişse (startSeqNum == 0), buffer'a ekle
         if (unlikely(startSeqNum == 0))
         {
+            diag_buffered_.fetch_add(1, std::memory_order_relaxed);
             buffered_packets_.emplace_back(payload, len);
             //  std::cout << "buffering\n";
             /* (logPacket)
@@ -209,7 +211,23 @@ public:
         return partitionName;
     }
 
+    /// Teşhis: son çağrıdan bu yana sayaçları loglar (main loop'tan periyodik çağrılır).
+    void LogDiagnostics()
+    {
+        auto take = [](std::atomic<uint64_t> &a) { return a.exchange(0, std::memory_order_relaxed); };
+        const uint64_t pkts = take(diag_packets_), buf = take(diag_buffered_), msgs = take(diag_msgs_),
+                       drop = take(diag_dropped_seq_), unk = take(diag_unknown_ob_), noceil = take(diag_no_ceiling_),
+                       chg = take(diag_price_changes_);
+        app_logger->info("DIAG {} pkts={} buffered={} msgs={} start_seq={} last_seq={} dropped_seq={} unknown_ob={} no_ceiling={} price_changes={} books={}",
+                         partitionName, pkts, buf, msgs, startSeqNum, diag_last_seq_.load(std::memory_order_relaxed),
+                         drop, unk, noceil, chg, local_book_cache_.size());
+    }
+
 private:
+    // Teşhis sayaçları (paket thread'i yazar, main loop okur/sıfırlar)
+    std::atomic<uint64_t> diag_packets_{0}, diag_buffered_{0}, diag_msgs_{0}, diag_dropped_seq_{0},
+        diag_unknown_ob_{0}, diag_no_ceiling_{0}, diag_price_changes_{0}, diag_last_seq_{0};
+
     ankerl::unordered_dense::map<uint32_t, OrderBook *> local_book_cache_;
 
     std::vector<BufferedPacket> buffered_packets_;
@@ -264,10 +282,16 @@ private:
 
         for (size_t i = 0; i < count; ++i)
         {
-            if (messages[i].sequence_number >= startSeqNum)
+            const uint64_t seq = messages[i].sequence_number;
+            diag_msgs_.fetch_add(1, std::memory_order_relaxed);
+            if (seq > diag_last_seq_.load(std::memory_order_relaxed))
+                diag_last_seq_.store(seq, std::memory_order_relaxed);
+            if (seq >= startSeqNum)
             {
                 parse_itch_message(&messages[i]);
             }
+            else
+                diag_dropped_seq_.fetch_add(1, std::memory_order_relaxed);
         }
 
         /* if (logPacket)
@@ -305,10 +329,17 @@ private:
 
             auto it = local_book_cache_.find(obid);
             if (it == local_book_cache_.end())
+            {
+                diag_unknown_ob_.fetch_add(1, std::memory_order_relaxed);
                 return;
+            }
             OrderBook *book = it->second;
+            if (book->GetCeiling() == 0)
+                diag_no_ceiling_.fetch_add(1, std::memory_order_relaxed);
 
             bid_ask_changed = book->AddOrderFromWire(p);
+            if (bid_ask_changed)
+                diag_price_changes_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
 
@@ -319,9 +350,14 @@ private:
             uint32_t obid = __builtin_bswap32(*reinterpret_cast<const uint32_t *>(p + 12));
             auto it = local_book_cache_.find(obid);
             if (it == local_book_cache_.end())
+            {
+                diag_unknown_ob_.fetch_add(1, std::memory_order_relaxed);
                 return;
+            }
             OrderBook *book = it->second;
             bid_ask_changed = book->DeleteOrderFromWire(p);
+            if (bid_ask_changed)
+                diag_price_changes_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
 
@@ -331,9 +367,14 @@ private:
             uint32_t obid = __builtin_bswap32(*reinterpret_cast<const uint32_t *>(p + 12));
             auto it = local_book_cache_.find(obid);
             if (it == local_book_cache_.end())
+            {
+                diag_unknown_ob_.fetch_add(1, std::memory_order_relaxed);
                 return;
+            }
             OrderBook *book = it->second;
             bid_ask_changed = book->ExecuteOrderFromWire(p);
+            if (bid_ask_changed)
+                diag_price_changes_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
 

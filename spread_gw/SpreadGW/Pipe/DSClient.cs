@@ -27,34 +27,63 @@ namespace SpreadGW.Pipe
         private NetworkStream _stream;
 
         // BlockingCollection - Built-in producer/consumer pattern!
-        private readonly BlockingCollection<byte[]> _messageCollection = new(new ConcurrentQueue<byte[]>());
+        private BlockingCollection<byte[]> _messageCollection = new(new ConcurrentQueue<byte[]>());
+        private readonly object _connLock = new();
         private readonly CancellationTokenSource _cancellationTokenSource = new();
 
-        private volatile bool _isReceiving = false;
-        private volatile bool _isProcessing = false;
 
         public DSClient(string socketPath)
         {
             _socketPath = socketPath;
         }
 
+        /// <summary>
+        /// Her bağlantı kendi soketi, stream'i ve mesaj kuyruğuyla çalışır. Eskiden kuyruk tek ve
+        /// readonly'di: ilk kopuşta CompleteAdding edilince yeniden bağlantıdan sonra hiçbir mesaj
+        /// işlenmiyordu; eski soket de kapatılmadığı için engine yeni bağlantıyı kabul etmiyordu.
+        /// </summary>
         public async Task ConnectAsync()
         {
-            _socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            CloseConnection();
 
-            // Buffer optimizasyonu
-            _socket.ReceiveBufferSize = 128 * 1024;
-            _socket.SendBufferSize = 64 * 1024;
+            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            socket.ReceiveBufferSize = 1024 * 1024;
+            socket.SendBufferSize = 64 * 1024;
+            try
+            {
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(_socketPath));
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
 
-            var endpoint = new UnixDomainSocketEndPoint(_socketPath);
-            await _socket.ConnectAsync(endpoint);
-            _stream = new NetworkStream(_socket);
+            var stream = new NetworkStream(socket, ownsSocket: true);
+            var queue = new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>());
+            lock (_connLock)
+            {
+                _socket = socket;
+                _stream = stream;
+                _messageCollection = queue;
+            }
 
             AppLogger.Instance.Log("INFO", "Connected to Spread Engine server.");
 
-            // Her iki loop'u da başlat
-            _ = Task.Run(() => ReceiveLoopAsync(_cancellationTokenSource.Token));
-            _ = Task.Run(() => ProcessingLoopAsync(_cancellationTokenSource.Token));
+            var token = _cancellationTokenSource.Token;
+            _ = Task.Run(() => ReceiveLoopAsync(stream, queue, token));
+            _ = Task.Run(() => ProcessingLoop(queue, token));
+        }
+
+        private void CloseConnection()
+        {
+            lock (_connLock)
+            {
+                try { _stream?.Dispose(); } catch { }
+                try { _socket?.Dispose(); } catch { }
+                _stream = null;
+                _socket = null;
+            }
         }
 
         public async Task ConnectWithRetryAsync()
@@ -70,118 +99,97 @@ namespace SpreadGW.Pipe
                 catch (Exception ex)
                 {
                     AppLogger.Instance.Log("ERROR", $"Connection failed: {ex.Message}. Retrying in 2 seconds...");
-                    await Task.Delay(2000, _cancellationTokenSource.Token);
+                    try { await Task.Delay(2000, _cancellationTokenSource.Token); }
+                    catch (OperationCanceledException) { break; }
                 }
             }
         }
+
+        private readonly SemaphoreSlim _sendLock = new(1, 1);
 
         public async Task SendAsync(byte[] payload)
         {
-            if (_stream == null)
-                throw new InvalidOperationException("Not connected");
+            var stream = _stream ?? throw new InvalidOperationException("Not connected");
 
-            using var ms = new MemoryStream();
-            var length = BitConverter.GetBytes(System.Net.IPAddress.HostToNetworkOrder(payload.Length));
-            ms.Write(length);
-            ms.Write(payload);
+            var frame = new byte[4 + payload.Length];
+            BitConverter.GetBytes(System.Net.IPAddress.HostToNetworkOrder(payload.Length)).CopyTo(frame, 0);
+            payload.CopyTo(frame, 4);
 
-            await _stream.WriteAsync(ms.ToArray(), 0, (int)ms.Length);
+            // Eşzamanlı komutların çerçeveleri birbirine karışmasın
+            await _sendLock.WaitAsync();
+            try { await stream.WriteAsync(frame); }
+            finally { _sendLock.Release(); }
         }
 
-        // Producer: Network'ten oku, collection'a ekle
-        private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
+        // Producer: soketten çerçeve oku, bu bağlantının kuyruğuna ekle
+        private async Task ReceiveLoopAsync(NetworkStream stream, BlockingCollection<byte[]> queue, CancellationToken cancellationToken)
         {
-            if (_isReceiving) return;
-            _isReceiving = true;
-
+            var header = new byte[4];
             try
             {
-                var header = new byte[4];
-
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    try
+                    // ReadAsync istenenden az byte dönebilir: başlık da gövde de tam okunmalı
+                    if (!await ReadExactAsync(stream, header, 4, cancellationToken))
                     {
-                        // Header oku (4 byte)
-                        int read = await _stream.ReadAsync(header, 0, 4, cancellationToken);
-                        if (read < 4)
-                        {
-                            AppLogger.Instance.Log("WARNING", "Connection closed by server");
-                            break;
-                        }
-
-                        // Payload length
-                        int len = System.Net.IPAddress.NetworkToHostOrder(BitConverter.ToInt32(header, 0));
-
-                        if (len <= 0 || len > 10 * 1024 * 1024) // Max 10MB güvenlik kontrolü
-                        {
-                            AppLogger.Instance.Log("ERROR", $"Invalid payload length: {len}");
-                            break;
-                        }
-
-                        // Payload oku
-                        byte[] payload = new byte[len];
-                        int offset = 0;
-
-                        while (offset < len && !cancellationToken.IsCancellationRequested)
-                        {
-                            int r = await _stream.ReadAsync(payload, offset, len - offset, cancellationToken);
-                            if (r <= 0)
-                            {
-                                AppLogger.Instance.Log("WARNING", "Connection closed while receiving payload");
-                                return;
-                            }
-                            offset += r;
-                        }
-
-                        // BlockingCollection'a ekle - Thread-safe ve efficient
-                        var copy = new byte[len];
-                        Array.Copy(payload, copy, len);
-                        _messageCollection.Add(copy, cancellationToken);
-                    }
-                    catch (OperationCanceledException)
-                    {
+                        AppLogger.Instance.Log("WARNING", "Connection closed by server");
                         break;
                     }
-                    catch (InvalidOperationException)
+
+                    int len = System.Net.IPAddress.NetworkToHostOrder(BitConverter.ToInt32(header, 0));
+                    if (len <= 0 || len > 10 * 1024 * 1024)
                     {
-                        // Collection closed
+                        AppLogger.Instance.Log("ERROR", $"Invalid payload length: {len}");
                         break;
                     }
-                    catch (Exception ex)
+
+                    var payload = new byte[len];
+                    if (!await ReadExactAsync(stream, payload, len, cancellationToken))
                     {
-                        AppLogger.Instance.Log("ERROR", $"Error in receive loop: {ex.Message}");
+                        AppLogger.Instance.Log("WARNING", "Connection closed while receiving payload");
                         break;
                     }
+                    queue.Add(payload, cancellationToken);
                 }
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                AppLogger.Instance.Log("ERROR", $"Receive loop failed: {ex.Message}");
+                AppLogger.Instance.Log("ERROR", $"Error in receive loop: {ex.Message}");
             }
             finally
             {
-                _isReceiving = false;
-                _messageCollection.CompleteAdding(); // Producer tamamlandığını belirt
+                queue.CompleteAdding();
             }
 
-            // Bağlantı koptu, yeniden dene
+            // Bağlantı koptu: soketi kapat ve yeniden bağlan
             if (!cancellationToken.IsCancellationRequested)
             {
+                lock (_connLock)
+                    if (ReferenceEquals(_stream, stream)) { _stream = null; _socket = null; }
+                try { stream.Dispose(); } catch { }
                 _ = Task.Run(() => ConnectWithRetryAsync());
             }
         }
 
-        // Consumer: Collection'dan al ve işle - ÇOK TEMİZ!
-        private async Task ProcessingLoopAsync(CancellationToken cancellationToken)
+        private static async Task<bool> ReadExactAsync(NetworkStream stream, byte[] buffer, int count, CancellationToken ct)
         {
-            if (_isProcessing) return;
-            _isProcessing = true;
+            int offset = 0;
+            while (offset < count)
+            {
+                int r = await stream.ReadAsync(buffer.AsMemory(offset, count - offset), ct);
+                if (r <= 0) return false;
+                offset += r;
+            }
+            return true;
+        }
 
+        // Consumer: bu bağlantının kuyruğunu sırayla işle
+        private void ProcessingLoop(BlockingCollection<byte[]> queue, CancellationToken cancellationToken)
+        {
             try
             {
-                // GetConsumingEnumerable - blocking iterator, çok verimli!
-                foreach (var messageData in _messageCollection.GetConsumingEnumerable(cancellationToken))
+                foreach (var messageData in queue.GetConsumingEnumerable(cancellationToken))
                 {
                     try
                     {
@@ -190,21 +198,17 @@ namespace SpreadGW.Pipe
                     catch (Exception ex)
                     {
                         AppLogger.Instance.Log("ERROR", $"Error processing message: {ex.Message}");
-                        // Bir mesaj hatası diğerlerini etkilemesin
                     }
                 }
             }
-            catch (OperationCanceledException)
-            {
-                // Normal shutdown
-            }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 AppLogger.Instance.Log("ERROR", $"Processing loop failed: {ex.Message}");
             }
             finally
             {
-                _isProcessing = false;
+                queue.Dispose();
             }
         }
 
@@ -297,34 +301,20 @@ namespace SpreadGW.Pipe
         }
 
         // Monitoring properties
-        public int QueueCount => _messageCollection.Count;
+        public int QueueCount { get { try { return _messageCollection.Count; } catch (ObjectDisposedException) { return 0; } } }
         public bool IsConnected => _socket?.Connected == true;
-        public bool IsCompleted => _messageCollection.IsCompleted;
 
-        // Graceful shutdown
         public void Dispose()
         {
             try
             {
-                _cancellationTokenSource?.Cancel();
-
-                // Producer'ı durdur
-                _messageCollection?.CompleteAdding();
-
-                // Network bağlantısını kapat
-                _stream?.Close();
-                _socket?.Close();
-
-                // Resources'ları temizle
-                _messageCollection?.Dispose();
-                _cancellationTokenSource?.Dispose();
+                _cancellationTokenSource.Cancel();
+                CloseConnection(); // okuma döngüsü biter, kuyruk CompleteAdding + işleme döngüsünde Dispose edilir
             }
             catch (Exception ex)
             {
                 AppLogger.Instance.Log("ERROR", $"Error during disposal: {ex.Message}");
             }
         }
-
-
     }
 }
