@@ -180,7 +180,7 @@ void check_nic_capabilities(uint16_t port_id)
 
 // Her partition için multicast IP + UDP dst_port eşleşen paketleri NIC seviyesinde
 // doğrudan o partition'a ayrılmış queue'ya yönlendirir (RSS hash'e gerek kalmaz).
-static bool setup_rte_flow_rules(uint16_t port_id, const std::vector<PartitionConfig> &partition_configs)
+static bool setup_rte_flow_rules(uint16_t port_id, const std::vector<PartitionConfig> &partition_configs, bool drop_unmatched)
 {
     struct rte_flow_error error;
 
@@ -222,6 +222,12 @@ static bool setup_rte_flow_rules(uint16_t port_id, const std::vector<PartitionCo
         }
         printf("rte_flow rule: %s (%s:%d) -> queue %zu\n",
                pconf.partitionName.c_str(), pconf.multicastGroup.c_str(), pconf.multicastPort, i);
+    }
+
+    if (!drop_unmatched)
+    {
+        app_logger->warn("rte_flow: catch-all DROP kapalı; eşleşmeyen paketler queue 0'da örneklenecek");
+        return true;
     }
 
     // Catch-all DROP — eşleşmeyen tüm paketleri düşür
@@ -273,6 +279,10 @@ int rte_flow_queue_worker(void *arg)
 
             if (unlikely(rte_be_to_cpu_16(eth->ether_type) != RTE_ETHER_TYPE_IPV4))
             {
+                if (stray_count < 10)
+                    app_logger->warn("STRAY [{} q{}] IPv4 olmayan çerçeve: ether_type=0x{:04x} len={}{}", partition->GetPartitionName(),
+                                     args->queue_id, rte_be_to_cpu_16(eth->ether_type), rte_pktmbuf_pkt_len(m),
+                                     rte_be_to_cpu_16(eth->ether_type) == 0x8100 ? " (VLAN etiketli!)" : "");
                 stray_count++;
                 rte_pktmbuf_free(m);
                 continue;
@@ -294,6 +304,14 @@ int rte_flow_queue_worker(void *arg)
             uint16_t dst_port = rte_be_to_cpu_16(udph->dst_port);
             if (unlikely(dst_port != expected_port))
             {
+                if (stray_count < 10)
+                {
+                    char dst[INET_ADDRSTRLEN], src[INET_ADDRSTRLEN];
+                    inet_ntop(AF_INET, &iph->dst_addr, dst, sizeof(dst));
+                    inet_ntop(AF_INET, &iph->src_addr, src, sizeof(src));
+                    app_logger->warn("STRAY [{} q{}] {} -> {}:{} (beklenen port {})", partition->GetPartitionName(),
+                                     args->queue_id, src, dst, dst_port, expected_port);
+                }
                 stray_count++;
                 rte_pktmbuf_free(m);
                 continue;
@@ -1092,7 +1110,7 @@ int main(int argc, char *argv[])
 
     if (use_rte_flow)
     {
-        if (!setup_rte_flow_rules(RX_PORT, config.partitions))
+        if (!setup_rte_flow_rules(RX_PORT, config.partitions, config.rte_flow_drop_unmatched))
             rte_exit(EXIT_FAILURE, "rte_flow rule setup failed\n");
     }
 
@@ -1227,10 +1245,20 @@ int main(int argc, char *argv[])
         uint64_t now = rte_get_timer_cycles();
         main_loop_tick(now, last_ts, hz);
 
-        // Teşhis: 10 sn'de bir partition başına multicast/işleme sayaçları
+        // Teşhis: 10 sn'de bir NIC ve partition başına multicast/işleme sayaçları
         if (std::chrono::steady_clock::now() - last_diag >= std::chrono::seconds(10))
         {
             last_diag = std::chrono::steady_clock::now();
+            struct rte_eth_stats st{};
+            struct rte_eth_link link{};
+            rte_eth_link_get_nowait(RX_PORT, &link);
+            if (rte_eth_stats_get(RX_PORT, &st) == 0)
+            {
+                // ipackets kümülatif; queue başına sayılar partition DIAG satırlarındaki pkts değerleridir
+                app_logger->info("DIAG NIC link={} speed={} ipackets={} ibytes={} imissed={} ierrors={} nombuf={}",
+                                 link.link_status ? "UP" : "DOWN", link.link_speed, st.ipackets, st.ibytes,
+                                 st.imissed, st.ierrors, st.rx_nombuf);
+            }
             for (auto &pt : partitions)
                 pt->LogDiagnostics();
         }
