@@ -58,7 +58,7 @@ function yieldClass(p: CellClassParams) {
 const numCol = (field: keyof Row, headerName: string, digits: number, extra?: Partial<ColDef<Row>>): ColDef<Row> => ({
   field,
   headerName,
-  type: 'rightAligned',
+  type: 'numeric',
   valueFormatter: fmt(digits),
   cellClass: 'num',
   width: 84,
@@ -83,10 +83,11 @@ function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
       field: 'futureExpireDate',
       headerName: 'Exp.Date',
       width: 100,
+      type: 'numeric',
       cellClass: 'num muted',
       valueFormatter: (p) => (p.value ? new Date(p.value).toLocaleDateString('tr-TR') : ''),
     },
-    { field: 'daysToExpire', headerName: 'Gün', width: 64, type: 'rightAligned', cellClass: 'num muted' },
+    { field: 'daysToExpire', headerName: 'Gün', width: 64, type: 'numeric', cellClass: 'num muted' },
   ]
 }
 

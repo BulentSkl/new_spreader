@@ -145,13 +145,14 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
 
   const defCols = useMemo<ColDef<PairDefRow>[]>(
     () => [
-      { field: 'pairId', headerName: 'ID', width: 70, cellClass: 'num muted' },
+      { field: 'pairId', headerName: 'ID', width: 70, type: 'numeric', cellClass: 'num muted' },
       { field: 'spotSymbol', headerName: kind === 1 ? 'Yakın' : 'Spot', width: kind === 1 ? 120 : 90, cellClass: 'num', sort: 'asc' },
       { field: 'futureSymbol', headerName: kind === 1 ? 'Uzak' : 'Vadeli', width: 120, cellClass: 'num' },
       {
         field: 'futureExpireDate',
         headerName: 'Vade',
         width: 92,
+        type: 'numeric',
         cellClass: 'num',
         valueFormatter: (p) => fmtDate(p.value),
         comparator: (a, b) => String(a ?? '').localeCompare(String(b ?? '')),
@@ -160,7 +161,7 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
         colId: 'days',
         headerName: 'Gün',
         width: 56,
-        type: 'rightAligned',
+        type: 'numeric',
         cellClass: 'num muted',
         valueGetter: (p) => daysTo(p.data?.futureExpireDate),
       },
@@ -180,13 +181,14 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
     () => [
       { field: 'spotSymbol', headerName: kind === 1 ? 'Yakın' : 'Spot', width: kind === 1 ? 120 : 90, cellClass: 'num', sort: 'asc' },
       ...(kind === 1
-        ? [{ field: 'spotExpireDate', headerName: 'Yakın vade', width: 92, cellClass: 'num', valueFormatter: (p) => fmtDate(p.value) } as ColDef<PairCandidate>]
+        ? [{ field: 'spotExpireDate', headerName: 'Yakın vade', width: 92, type: 'numeric', cellClass: 'num', valueFormatter: (p) => fmtDate(p.value) } as ColDef<PairCandidate>]
         : []),
       { field: 'futureSymbol', headerName: kind === 1 ? 'Uzak' : 'Vadeli', width: 120, cellClass: 'num' },
       {
         field: 'futureExpireDate',
         headerName: kind === 1 ? 'Uzak vade' : 'Vade',
         width: 92,
+        type: 'numeric',
         cellClass: 'num',
         valueFormatter: (p) => fmtDate(p.value),
         comparator: (a, b) => String(a).localeCompare(String(b)),
@@ -196,7 +198,7 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
         headerName: 'Gün',
         flex: 1,
         minWidth: 60,
-        type: 'rightAligned',
+        type: 'numeric',
         cellClass: 'num muted',
         valueGetter: (p) => daysTo(kind === 1 ? p.data?.spotExpireDate : p.data?.futureExpireDate),
       },

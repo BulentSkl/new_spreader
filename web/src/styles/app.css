@@ -192,7 +192,7 @@
   gap: 4px; align-items: center; padding: 0 8px;
 }
 .trader-head { height: 26px; font-size: 11px; font-weight: 600; color: var(--sp-text-dim); border-bottom: 1px solid var(--sp-border); }
-.trader-head span:not(:first-child) { text-align: center; }
+.trader-head span:not(:first-child) { text-align: right; padding-right: 7px; }
 .trader-rows { overflow-y: auto; }
 .trader-row { border-bottom: 1px solid var(--sp-border); }
 .trader-row.open { background: var(--sp-surface-2); }
@@ -200,7 +200,7 @@
 .trader-name { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; }
 .quote {
   height: 24px; border-radius: 3px; cursor: pointer; font-family: var(--sp-font-mono); font-variant-numeric: tabular-nums;
-  font-weight: 600; text-align: center; border: 1px solid transparent; background: var(--sp-surface-3); color: var(--sp-text);
+  font-weight: 600; text-align: right; padding: 0 6px; border: 1px solid transparent; background: var(--sp-surface-3); color: var(--sp-text);
 }
 .quote.buy { background: rgba(34,197,94,.10); color: #86efac; }
 .quote.sell { background: rgba(239,68,68,.10); color: #fca5a5; }
@@ -220,4 +220,5 @@
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; padding: 10px; align-content: start; overflow: auto; }
 .kpi { background: var(--sp-surface-2); border: 1px solid var(--sp-border); border-radius: 6px; padding: 10px 12px; }
 .kpi-label { font-size: 11px; color: var(--sp-text-dim); text-transform: uppercase; letter-spacing: .05em; }
-.kpi-value { font-size: 18px; font-weight: 600; margin-top: 4px; }
+.kpi-value { font-size: 18px; font-weight: 600; margin-top: 4px; text-align: right; }
+.ticket-entry .sp-input.num { text-align: right; }

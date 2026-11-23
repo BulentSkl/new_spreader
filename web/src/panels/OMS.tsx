@@ -114,21 +114,21 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
 
   const ticketCols = useMemo<ColDef<Ticket>[]>(
     () => [
-      { field: 'ticketId', headerName: 'T.ID', width: 110, cellClass: 'num muted' },
-      { field: 'timeStamp', headerName: 'Zaman', width: 84, valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
+      { field: 'ticketId', headerName: 'T.ID', width: 110, type: 'numeric', cellClass: 'num muted' },
+      { field: 'timeStamp', headerName: 'Zaman', width: 84, type: 'numeric', valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
       { field: 'ticker', headerName: 'Ticker', width: 100, cellClass: 'num' },
       { field: 'side', headerName: 'Yön', width: 64, cellClass: sideClass },
       { field: 'execType', headerName: 'Tip', width: 56, valueFormatter: (p) => (p.value === 1 ? 'LM' : 'MM') },
-      { field: 'quantity', headerName: 'Lot', width: 70, type: 'rightAligned', cellClass: 'num' },
-      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'rightAligned', cellClass: 'num' },
-      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'rightAligned', cellClass: 'num' },
-      { field: 'spread', headerName: 'Px', width: 72, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(0) },
-      { field: 'avgSpread', headerName: 'Ort. Px', width: 80, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(1) },
+      { field: 'quantity', headerName: 'Lot', width: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'spread', headerName: 'Px', width: 72, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(0) },
+      { field: 'avgSpread', headerName: 'Ort. Px', width: 80, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
       {
         colId: 'curSpread',
         headerName: 'Cur.Spd',
         width: 80,
-        type: 'rightAligned',
+        type: 'numeric',
         cellClass: 'num muted',
         valueGetter: (p) => (p.data ? currentSpread(p.data) : null),
         valueFormatter: fmtNum(0),
@@ -156,18 +156,18 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
 
   const orderCols = useMemo<ColDef<Order>[]>(
     () => [
-      { field: 'timeStamp', headerName: 'Zaman', width: 84, valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
+      { field: 'timeStamp', headerName: 'Zaman', width: 84, type: 'numeric', valueFormatter: fmtTime, cellClass: 'num', sort: 'desc' },
       { field: 'symbol', headerName: 'Sembol', width: 120, cellClass: 'num' },
       { field: 'side', headerName: 'Yön', width: 60, cellClass: sideClass },
-      { field: 'quantity', headerName: 'Lot', width: 70, type: 'rightAligned', cellClass: 'num' },
-      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'rightAligned', cellClass: 'num' },
-      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'rightAligned', cellClass: 'num' },
-      { field: 'price', headerName: 'Fiyat', width: 84, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(2) },
-      { field: 'avgPrice', headerName: 'Ort. Fiyat', width: 90, type: 'rightAligned', cellClass: 'num', valueFormatter: fmtNum(3) },
+      { field: 'quantity', headerName: 'Lot', width: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'cumQty', headerName: 'Gerç.', width: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'leavesQty', headerName: 'Kalan', width: 70, type: 'numeric', cellClass: 'num' },
+      { field: 'price', headerName: 'Fiyat', width: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(2) },
+      { field: 'avgPrice', headerName: 'Ort. Fiyat', width: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
       { field: 'orderStatus', headerName: 'Durum', width: 110 },
       { field: 'description', headerName: 'Açıklama', flex: 1, minWidth: 120, cellClass: 'muted' },
       { field: 'orderToken', headerName: 'Token', width: 120, cellClass: 'num muted' },
-      { field: 'ticketId', headerName: 'T.ID', width: 110, cellClass: 'num muted' },
+      { field: 'ticketId', headerName: 'T.ID', width: 110, type: 'numeric', cellClass: 'num muted' },
       {
         colId: 'act',
         headerName: '',
@@ -188,7 +188,7 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
 
   const stopCols = useMemo<ColDef<StopOrder>[]>(
     () => [
-      { field: 'stopOrderId', headerName: 'ID', width: 110, cellClass: 'num muted' },
+      { field: 'stopOrderId', headerName: 'ID', width: 110, type: 'numeric', cellClass: 'num muted' },
       {
         colId: 'symbol',
         headerName: 'Sembol',
@@ -197,7 +197,7 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
         valueGetter: (p) => (p.data ? (symbols.get(p.data.orderbookId)?.code ?? `#${p.data.orderbookId}`) : ''),
       },
       { field: 'side', headerName: 'Yön', width: 60, cellClass: sideClass },
-      { field: 'qty', headerName: 'Lot', width: 70, type: 'rightAligned', cellClass: 'num' },
+      { field: 'qty', headerName: 'Lot', width: 70, type: 'numeric', cellClass: 'num' },
       {
         colId: 'rule',
         headerName: 'Kural',
