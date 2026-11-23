@@ -1,3 +1,4 @@
+import { fmtNumber } from '../utils/format'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { AgGridReact } from 'ag-grid-react'
@@ -24,10 +25,7 @@ interface SymRow extends SymbolPosition {
   posSize: number | null
 }
 
-const fmtNum = (digits: number) => (p: ValueFormatterParams) =>
-  typeof p.value === 'number' && Number.isFinite(p.value)
-    ? p.value.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-    : ''
+const fmtNum = (digits: number) => (p: ValueFormatterParams) => fmtNumber(p.value, digits)
 const plClass = (p: { value: number | null }) => (p.value == null ? 'num' : p.value >= 0 ? 'num cell-up' : 'num cell-down')
 
 export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>) {
@@ -194,7 +192,7 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
         </div>
         {tab === 'symbols' && (
           <span className={`num ${totalPL >= 0 ? 'up' : 'down'}`} title="Toplam K/Z">
-            Σ {totalPL.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺
+            Σ {fmtNumber(totalPL, 0)} ₺
           </span>
         )}
         <div style={{ flex: 1 }} />

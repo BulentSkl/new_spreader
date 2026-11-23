@@ -1,3 +1,4 @@
+import { fmtNumber } from '../utils/format'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { pairDisplayName, useMarket, usePairTick } from '../stores/market'
@@ -30,7 +31,7 @@ const QUOTES: { key: Quote; label: string; side: 'Buy' | 'Sell'; exec: 0 | 1 }[]
 ]
 
 const fmtSpread = (v: number | undefined) =>
-  v == null || !Number.isFinite(v) ? '—' : v.toLocaleString('tr-TR', { maximumFractionDigits: 0 })
+  v == null || !Number.isFinite(v) ? '—' : fmtNumber(v, 0)
 
 const expiryLabel = (iso: string) =>
   new Date(iso).toLocaleDateString('tr-TR', { month: 'short', year: '2-digit' }).toUpperCase()

@@ -1,3 +1,4 @@
+import { fmtNumber } from '../utils/format'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { AgGridReact } from 'ag-grid-react'
@@ -41,7 +42,7 @@ const toRow = (r: PairRow): Row => ({
 })
 
 const fmt = (digits: number) => (p: ValueFormatterParams) =>
-  typeof p.value === 'number' && Number.isFinite(p.value) ? p.value.toFixed(digits) : ''
+  fmtNumber(p.value, digits)
 
 /**
  * Getiri renklendirmesi. WinForms'taki varsayılan aralıklar:

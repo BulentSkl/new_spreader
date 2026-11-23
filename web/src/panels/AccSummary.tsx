@@ -1,3 +1,4 @@
+import { fmtNumber } from '../utils/format'
 import { useSelectedAccountData } from '../stores/account'
 import { useSession } from '../stores/session'
 import { commands } from '../api/commands'
@@ -7,7 +8,7 @@ import type { Margin } from '../api/types'
 /** Hesap özeti (eski ucAccSummary): SPOT T / T+1 / T+2 / gün içi net, VİOP kullanılabilir teminat. */
 
 const tl = (v: number | undefined) =>
-  v == null || !Number.isFinite(v) ? '—' : `${v.toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ₺`
+  v == null || !Number.isFinite(v) ? '—' : `${fmtNumber(v, 0)} ₺`
 
 export function AccSummary() {
   const [accountId, data] = useSelectedAccountData()

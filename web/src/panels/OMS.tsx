@@ -1,3 +1,4 @@
+import { fmtNumber } from '../utils/format'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { AgGridReact } from 'ag-grid-react'
@@ -22,7 +23,7 @@ interface OmsParams {
 const fmtTime = (p: ValueFormatterParams) =>
   p.value ? new Date(p.value).toLocaleTimeString('tr-TR', { hour12: false }) : ''
 const fmtNum = (digits: number) => (p: ValueFormatterParams) =>
-  typeof p.value === 'number' ? p.value.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : ''
+  fmtNumber(p.value, digits)
 const sideClass = (p: { value: string }) => (p.value === 'Buy' || p.value === 'B' ? 'cell-up' : 'cell-down')
 
 function statusClass(s: string) {
