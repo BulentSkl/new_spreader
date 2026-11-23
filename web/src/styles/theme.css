@@ -1,0 +1,170 @@
+/*
+ * Spread dark tema — tüm renkler buradaki token'lardan türetilir.
+ * dockview (.dockview-theme-spread) ve AG Grid (agTheme.ts) aynı token'ları kullanır.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Yüzeyler */
+  --sp-bg: #0b0e14;            /* uygulama zemini / panel aralıkları */
+  --sp-surface: #11151d;       /* panel içi */
+  --sp-surface-2: #161b24;     /* başlık/şerit, grid header */
+  --sp-surface-3: #1d2330;     /* hover, input */
+  --sp-border: #232a36;
+  --sp-border-strong: #2e3646;
+
+  /* Metin */
+  --sp-text: #d7dce4;
+  --sp-text-muted: #8b93a3;
+  --sp-text-dim: #5d6576;
+
+  /* Vurgu & durum */
+  --sp-accent: #7c5cff;
+  --sp-accent-soft: rgba(124, 92, 255, 0.18);
+  --sp-up: #22c55e;
+  --sp-up-soft: rgba(34, 197, 94, 0.16);
+  --sp-down: #ef4444;
+  --sp-down-soft: rgba(239, 68, 68, 0.16);
+  --sp-warn: #f5a524;
+  --sp-info: #38bdf8;
+
+  /* Tipografi */
+  --sp-font: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sp-font-mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", ui-monospace, monospace;
+  --sp-font-size: 13px;
+  --sp-radius: 4px;
+
+  --sp-topbar-height: 40px;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--sp-bg);
+  color: var(--sp-text);
+  font-family: var(--sp-font);
+  font-size: var(--sp-font-size);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button, input, select { font: inherit; color: inherit; }
+
+.num { font-family: var(--sp-font-mono); font-variant-numeric: tabular-nums; }
+.up { color: var(--sp-up); }
+.down { color: var(--sp-down); }
+.muted { color: var(--sp-text-muted); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--sp-border-strong); border-radius: 5px; border: 2px solid var(--sp-surface); }
+::-webkit-scrollbar-thumb:hover { background: #3c4558; }
+
+/* ---------- Ortak kontroller ---------- */
+.sp-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px;
+  background: var(--sp-surface-3); border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius); cursor: pointer; white-space: nowrap;
+}
+.sp-btn:hover { border-color: #46506a; background: #232a39; }
+.sp-btn:disabled { opacity: .5; cursor: default; }
+.sp-btn.primary { background: var(--sp-accent); border-color: var(--sp-accent); color: #fff; }
+.sp-btn.primary:hover { filter: brightness(1.1); }
+.sp-btn.ghost { background: transparent; border-color: transparent; }
+.sp-btn.ghost:hover { background: var(--sp-surface-3); }
+
+.sp-input {
+  height: 32px; padding: 0 10px; width: 100%;
+  background: var(--sp-bg); border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius); outline: none;
+}
+.sp-input:focus { border-color: var(--sp-accent); }
+
+.sp-badge {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+  border-radius: 3px; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+}
+.sp-badge.up { background: var(--sp-up-soft); color: var(--sp-up); }
+.sp-badge.down { background: var(--sp-down-soft); color: var(--sp-down); }
+.sp-badge.warn { background: rgba(245,165,36,.16); color: var(--sp-warn); }
+.sp-badge.accent { background: var(--sp-accent-soft); color: #b6a4ff; }
+
+/* ---------- Menü (açılır) ---------- */
+.sp-menu {
+  position: absolute; z-index: 2000; min-width: 220px; padding: 4px;
+  background: var(--sp-surface-2); border: 1px solid var(--sp-border-strong);
+  border-radius: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.45);
+}
+.sp-menu-label { padding: 6px 10px 4px; font-size: 11px; color: var(--sp-text-dim); text-transform: uppercase; letter-spacing: .06em; }
+.sp-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 6px 10px; border: 0; background: none; border-radius: 4px;
+  text-align: left; cursor: pointer;
+}
+.sp-menu-item:hover { background: var(--sp-surface-3); }
+.sp-menu-item:disabled { color: var(--sp-text-dim); cursor: default; background: none; }
+.sp-menu-sep { height: 1px; margin: 4px 2px; background: var(--sp-border); }
+
+/* ---------- dockview teması ---------- */
+.dockview-theme-spread {
+  color-scheme: dark;
+  --dv-paneview-active-outline-color: var(--sp-accent);
+  --dv-tabs-and-actions-container-font-size: 13px;
+  --dv-tabs-and-actions-container-height: 34px;
+  --dv-drag-over-background-color: rgba(124, 92, 255, 0.18);
+  --dv-drag-over-border-color: var(--sp-accent);
+  --dv-drag-over-border: 1px solid var(--sp-accent);
+  --dv-edge-dock-indicator-color: rgba(124, 92, 255, 0.9);
+  --dv-edge-drop-strip-size: 8px;
+  --dv-tabs-container-scrollbar-color: var(--sp-border-strong);
+  --dv-icon-hover-background-color: var(--sp-surface-3);
+  --dv-floating-box-shadow: 0 16px 40px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.35);
+  --dv-floating-border: 1px solid var(--sp-border-strong);
+  --dv-floating-group-border: 1px solid var(--sp-border-strong);
+  --dv-floating-titlebar-height: 10px;
+  --dv-floating-titlebar-background-color: var(--sp-surface-3);
+  --dv-floating-titlebar-border-bottom: none;
+  --dv-floating-group-dragging-opacity: 0.6;
+  --dv-overlay-z-index: 999;
+  --dv-tab-font-size: inherit;
+  --dv-border-radius: 0px;
+  --dv-tab-margin: 0;
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--sp-accent);
+  --dv-active-sash-transition-duration: 0.1s;
+  --dv-active-sash-transition-delay: 0.3s;
+  --dv-spacing-padding: 0px;
+  --dv-tab-border-radius: 0px;
+  --dv-sash-border-radius: 0px;
+  --dv-dropdown-border-radius: 4px;
+  --dv-tab-close-icon-size: inherit;
+
+  --dv-group-view-background-color: var(--sp-surface);
+  --dv-tabs-and-actions-container-background-color: var(--sp-surface-2);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--sp-surface);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--sp-surface-2);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--sp-surface);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--sp-surface-2);
+  --dv-tab-divider-color: var(--sp-border);
+  --dv-activegroup-visiblepanel-tab-color: var(--sp-text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--sp-text-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--sp-text-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--sp-text-dim);
+  --dv-separator-border: var(--sp-bg);
+  --dv-paneview-header-border-color: var(--sp-border);
+  --dv-context-menu-background-color: var(--sp-surface-2);
+  --dv-context-menu-color: var(--sp-text);
+  --dv-scrollbar-background-color: var(--sp-border-strong);
+}
+
+/* Paneller arası ince boşluk görünümü (görseldeki gibi) */
+.dockview-theme-spread .dv-groupview { border: 1px solid var(--sp-border); }
+.dockview-theme-spread .dv-tab { padding: 0 6px 0 12px; }
+.dockview-theme-spread .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--sp-accent); }
+.dockview-theme-spread .dv-inactive-group .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--sp-border-strong); }

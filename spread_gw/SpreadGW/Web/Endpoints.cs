@@ -1,0 +1,110 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+
+namespace SpreadGW.Web;
+
+public sealed record LoginRequest(string UserName, string Password);
+public sealed record MeResponse(long UserId, string UserName, string Role, string? ShortCode, List<AccountInfo> Accounts);
+public sealed record SaveLayoutRequest(string Name, JsonElement Layout, int? ScreenWidth, int? ScreenHeight);
+
+/// <summary>MarketView ilk yükleme satırı: pair tanımı + son hesaplanan değerler.</summary>
+public sealed record PairRow(
+    long PairId, long PairType, string SpotSymbol, string FutureSymbol, DateTime? FutureExpireDate,
+    int DaysToExpire, PairTick Last);
+
+public static class Endpoints
+{
+    public static void MapWebApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api");
+
+        // ---------------- Auth ----------------
+        var auth = api.MapGroup("/auth");
+
+        auth.MapPost("/login", async (LoginRequest req, WebDb db, HttpContext http, IConfiguration cfg, ILoggerFactory lf) =>
+        {
+            var log = lf.CreateLogger("Auth");
+            if (string.IsNullOrWhiteSpace(req.UserName) || string.IsNullOrEmpty(req.Password))
+                return Results.BadRequest(new { error = "Kullanıcı adı ve şifre gerekli." });
+
+            var user = await db.FindUserAsync(req.UserName.Trim());
+            if (user is null || !PasswordHelper.VerifyPassword(user.PasswordHash, req.Password))
+            {
+                log.LogWarning("Başarısız giriş: {User} ({Ip})", req.UserName, http.Connection.RemoteIpAddress);
+                return Results.Json(new { error = "Giriş bilgileri hatalı!" }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            // Not: WinForms oturumunu düşürmemek için users.sessionid'ye dokunulmaz;
+            // web oturumu tamamen cookie üzerinden yürür.
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, user.UserId.ToString()),
+                new(ClaimTypes.Name, user.UserName),
+                new(ClaimTypes.Role, user.Role),
+            };
+            if (user.ShortCode is not null) claims.Add(new(ClaimsExtensions.ShortCodeClaim, user.ShortCode));
+
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+            await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+            log.LogInformation("Web giriş: {User} ({Role})", user.UserName, user.Role);
+
+            var accounts = await db.GetUserAccountsAsync(user.UserId);
+            return Results.Ok(new MeResponse(user.UserId, user.UserName, user.Role, user.ShortCode, accounts));
+        }).RequireRateLimiting("login");
+
+        auth.MapPost("/logout", async (HttpContext http) =>
+        {
+            await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Results.NoContent();
+        });
+
+        auth.MapGet("/me", async (ClaimsPrincipal user, WebDb db) =>
+        {
+            var id = user.GetUserId();
+            var accounts = await db.GetUserAccountsAsync(id);
+            return Results.Ok(new MeResponse(id, user.Identity!.Name!,
+                user.FindFirstValue(ClaimTypes.Role) ?? Roles.Trader,
+                user.FindFirstValue(ClaimsExtensions.ShortCodeClaim), accounts));
+        }).RequireAuthorization();
+
+        // ---------------- Market ----------------
+        var market = api.MapGroup("/market").RequireAuthorization();
+
+        market.MapGet("/pairs", (IPairSource source) =>
+            Results.Ok(source.GetPairs().OrderBy(r => r.SpotSymbol).ThenBy(r => r.FutureExpireDate)));
+
+        // ---------------- Layout profilleri ----------------
+        var layouts = api.MapGroup("/layouts").RequireAuthorization();
+
+        layouts.MapGet("/", async (ClaimsPrincipal u, WebDb db) =>
+            Results.Ok(await db.ListLayoutsAsync(u.GetUserId())));
+
+        layouts.MapGet("/{id:long}", async (long id, ClaimsPrincipal u, WebDb db) =>
+            await db.GetLayoutAsync(u.GetUserId(), id) is { } doc ? Results.Ok(doc) : Results.NotFound());
+
+        layouts.MapPost("/", async (SaveLayoutRequest req, ClaimsPrincipal u, WebDb db) =>
+        {
+            var name = req.Name?.Trim();
+            if (string.IsNullOrEmpty(name) || name.Length > 64)
+                return Results.BadRequest(new { error = "Profil adı 1-64 karakter olmalı." });
+            if (req.Layout.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { error = "Geçersiz layout." });
+            if (req.Layout.GetRawText().Length > 1_000_000)
+                return Results.BadRequest(new { error = "Layout çok büyük." });
+
+            var id = await db.UpsertLayoutAsync(u.GetUserId(), name, req.Layout, req.ScreenWidth, req.ScreenHeight);
+            return Results.Ok(new { id });
+        });
+
+        layouts.MapDelete("/{id:long}", async (long id, ClaimsPrincipal u, WebDb db) =>
+            await db.DeleteLayoutAsync(u.GetUserId(), id) ? Results.NoContent() : Results.NotFound());
+
+        layouts.MapPost("/{id:long}/default", async (long id, ClaimsPrincipal u, WebDb db) =>
+            await db.SetDefaultLayoutAsync(u.GetUserId(), id) ? Results.NoContent() : Results.NotFound());
+
+        // ---------------- Sağlık ----------------
+        api.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.Now }));
+    }
+}

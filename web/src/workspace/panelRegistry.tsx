@@ -1,0 +1,58 @@
+import type { FunctionComponent } from 'react'
+import type { IDockviewPanelProps } from 'dockview-react'
+import { MarketView } from '../panels/MarketView'
+import { Placeholder } from '../panels/Placeholder'
+
+export interface PanelDef {
+  /** dockview component id; layout JSON'una yazılır — değiştirilmemeli */
+  id: string
+  title: string
+  category: 'Piyasa' | 'İşlem' | 'Pozisyon' | 'Bot' | 'Tanımlar'
+  component: FunctionComponent<IDockviewPanelProps>
+  /** Birden fazla örneği açılabilir mi (ör. farklı pair'ler için birden çok grafik) */
+  multi: boolean
+  adminOnly?: boolean
+  /** Henüz taşınmadı: hangi fazda geleceği */
+  plannedPhase?: number
+  minimumWidth?: number
+  minimumHeight?: number
+}
+
+const ph = (phase: number) => ({ component: Placeholder, plannedPhase: phase })
+
+/**
+ * WinForms client'taki panel tipleri (PanelContentManager) ile birebir eşleşir.
+ * Yeni panel eklemek için buraya bir satır eklemek yeterli.
+ */
+export const PANELS: PanelDef[] = [
+  { id: 'MarketView', title: 'Market View', category: 'Piyasa', component: MarketView, multi: true, minimumWidth: 320, minimumHeight: 160 },
+  { id: 'SpreadChart', title: 'Spread Chart', category: 'Piyasa', multi: true, ...ph(4) },
+  { id: 'Ladder', title: 'Ladder', category: 'Piyasa', multi: true, ...ph(4) },
+
+  { id: 'SpreadTrader', title: 'Trader', category: 'İşlem', multi: true, ...ph(3) },
+  { id: 'OMS', title: 'OMS / Tickets', category: 'İşlem', multi: true, ...ph(3) },
+  { id: 'StopOrders', title: 'Stop Orders', category: 'İşlem', multi: false, ...ph(4) },
+  { id: 'RepExecutions', title: 'Execution Report', category: 'İşlem', multi: false, ...ph(5) },
+
+  { id: 'Positions', title: 'Positions', category: 'Pozisyon', multi: true, ...ph(3) },
+  { id: 'AccSummary', title: 'Account Summary', category: 'Pozisyon', multi: false, ...ph(3) },
+
+  { id: 'BotJobs', title: 'Bots / Jobs', category: 'Bot', multi: false, ...ph(5) },
+  { id: 'FRABots', title: 'FRA Bots', category: 'Bot', multi: false, ...ph(5) },
+  { id: 'RVTRatios', title: 'RVT Ratios', category: 'Bot', multi: false, ...ph(5) },
+
+  { id: 'PairGroups', title: 'Pair Groups', category: 'Tanımlar', multi: false, ...ph(5) },
+  { id: 'PairList', title: 'Pairs', category: 'Tanımlar', multi: false, adminOnly: true, ...ph(5) },
+  { id: 'SettleDates', title: 'Settle Dates', category: 'Tanımlar', multi: false, adminOnly: true, ...ph(5) },
+]
+
+export const PANEL_MAP: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]))
+
+/** dockview `components` prop'u */
+export const DOCK_COMPONENTS: Record<string, FunctionComponent<IDockviewPanelProps>> = Object.fromEntries(
+  PANELS.map((p) => [p.id, p.component]),
+)
+
+export function visiblePanels(isAdmin: boolean) {
+  return PANELS.filter((p) => !p.adminOnly || isAdmin)
+}

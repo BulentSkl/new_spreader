@@ -48,3 +48,9 @@ coverage/
 *.pfx
 *.key
 certs/
+
+# Yerel gizli ayarlar
+appsettings.Local.json
+
+# Web build çıktısı sunucuya kopyalanır
+spread_gw/SpreadGW/wwwroot/

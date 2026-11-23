@@ -1,0 +1,227 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { IDockviewPanelProps } from 'dockview-react'
+import { AgGridReact } from 'ag-grid-react'
+import type {
+  CellClassParams,
+  ColDef,
+  ColumnState,
+  GetRowIdParams,
+  GridApi,
+  GridReadyEvent,
+  ValueFormatterParams,
+} from 'ag-grid-community'
+import { gridTheme } from './agTheme'
+import { useMarket } from '../stores/market'
+import type { PairRow, PairTick } from '../api/types'
+
+/** Panel parametreleri — layout ile birlikte sunucuya kaydedilir. */
+interface MarketViewParams {
+  mode?: 'LM' | 'MM'
+  pairType?: number | 'all'
+  filter?: string
+  columnState?: ColumnState[]
+}
+
+interface Row extends PairTick {
+  pairType: number
+  spotSymbol: string
+  futureSymbol: string
+  futureExpireDate: string | null
+  daysToExpire: number
+}
+
+const toRow = (r: PairRow): Row => ({
+  ...r.last,
+  pairId: r.pairId,
+  pairType: r.pairType,
+  spotSymbol: r.spotSymbol,
+  futureSymbol: r.futureSymbol,
+  futureExpireDate: r.futureExpireDate,
+  daysToExpire: r.daysToExpire,
+})
+
+const fmt = (digits: number) => (p: ValueFormatterParams) =>
+  typeof p.value === 'number' && Number.isFinite(p.value) ? p.value.toFixed(digits) : ''
+
+/**
+ * Getiri renklendirmesi. WinForms'taki varsayılan aralıklar:
+ *   < 0 kırmızı, 25–40 mavi, ≥ 40 yeşil. (Kullanıcı ayarı Faz 5'te)
+ */
+function yieldClass(p: CellClassParams) {
+  const v = p.value as number
+  if (v < 0) return 'cell-down num'
+  if (v >= 40) return 'cell-up num'
+  if (v >= 25) return 'num yld-mid'
+  return 'num'
+}
+
+const numCol = (field: keyof Row, headerName: string, digits: number, extra?: Partial<ColDef<Row>>): ColDef<Row> => ({
+  field,
+  headerName,
+  type: 'rightAligned',
+  valueFormatter: fmt(digits),
+  cellClass: 'num',
+  width: 84,
+  enableCellChangeFlash: true,
+  ...extra,
+})
+
+function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
+  const s = mode
+  return [
+    { field: 'spotSymbol', headerName: 'Ticker', pinned: 'left', width: 100, cellClass: 'num', sort: 'asc' },
+    { field: 'futureSymbol', headerName: 'Future', width: 130, cellClass: 'num muted' },
+    numCol(`bidYield${s}`, 'B.Yld', 2, { colId: 'bidYield', cellClass: yieldClass }),
+    numCol(`bidSpread${s}`, 'Bid', 2, { colId: 'bidSpread' }),
+    numCol(`askSpread${s}`, 'Ask', 2, { colId: 'askSpread' }),
+    numCol(`askYield${s}`, 'A.Yld', 2, { colId: 'askYield', cellClass: yieldClass }),
+    numCol('spotBid', 'Sp Bid', 2),
+    numCol('spotAsk', 'Sp Ask', 2),
+    numCol('futureBid', 'Ft Bid', 2),
+    numCol('futureAsk', 'Ft Ask', 2),
+    {
+      field: 'futureExpireDate',
+      headerName: 'Exp.Date',
+      width: 100,
+      cellClass: 'num muted',
+      valueFormatter: (p) => (p.value ? new Date(p.value).toLocaleDateString('tr-TR') : ''),
+    },
+    { field: 'daysToExpire', headerName: 'Gün', width: 64, type: 'rightAligned', cellClass: 'num muted' },
+  ]
+}
+
+export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams>) {
+  const rows = useMarket((s) => s.rows)
+  const loaded = useMarket((s) => s.loaded)
+  const error = useMarket((s) => s.error)
+  const loadPairs = useMarket((s) => s.loadPairs)
+  const subscribeTicks = useMarket((s) => s.subscribeTicks)
+
+  const [mode, setMode] = useState<'LM' | 'MM'>(params.mode ?? 'LM')
+  const [pairType, setPairType] = useState<number | 'all'>(params.pairType ?? 'all')
+  const [filter, setFilter] = useState(params.filter ?? '')
+  const gridApi = useRef<GridApi<Row> | null>(null)
+
+  useEffect(() => {
+    if (!loaded) void loadPairs()
+  }, [loaded, loadPairs])
+
+  // Panel ayarlarını layout'a yaz (profil kaydedilince sunucuya gider)
+  const persist = useCallback(
+    (patch: Partial<MarketViewParams>) => api.updateParameters({ ...api.getParameters(), ...patch }),
+    [api],
+  )
+
+  const pairTypes = useMemo(() => [...new Set(rows.map((r) => r.pairType))].sort(), [rows])
+  const rowData = useMemo(
+    () => rows.filter((r) => pairType === 'all' || r.pairType === pairType).map(toRow),
+    [rows, pairType],
+  )
+  const columnDefs = useMemo(() => columnsFor(mode), [mode])
+
+  // Canlı tick'ler: React render'ı olmadan doğrudan grid'e transaction
+  useEffect(
+    () =>
+      subscribeTicks((ticks) => {
+        const g = gridApi.current
+        if (!g) return
+        const update: Row[] = []
+        for (const t of ticks) {
+          const node = g.getRowNode(String(t.pairId))
+          if (node?.data) update.push({ ...node.data, ...t })
+        }
+        if (update.length) g.applyTransactionAsync({ update })
+      }),
+    [subscribeTicks],
+  )
+
+  const onGridReady = useCallback(
+    (e: GridReadyEvent<Row>) => {
+      gridApi.current = e.api
+      if (params.columnState) e.api.applyColumnState({ state: params.columnState, applyOrder: true })
+    },
+    [params.columnState],
+  )
+
+  // Kolon genişliği/sırası/sıralama değişince kaydet (seyreltilmiş)
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const onColumnChanged = useCallback(() => {
+    clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => {
+      if (gridApi.current) persist({ columnState: gridApi.current.getColumnState() })
+    }, 500)
+  }, [persist])
+
+  return (
+    <div className="panel">
+      <div className="panel-toolbar">
+        <span className="panel-title">Market View</span>
+        <span className="panel-sub hide-narrow">{rowData.length} pair</span>
+        <div style={{ flex: 1 }} />
+        <input
+          className="sp-input"
+          placeholder="Ara…"
+          value={filter}
+          onChange={(e) => {
+            setFilter(e.target.value)
+            persist({ filter: e.target.value })
+          }}
+        />
+        <select
+          className="sp-input hide-narrow"
+          style={{ width: 90 }}
+          value={String(pairType)}
+          onChange={(e) => {
+            const v = e.target.value === 'all' ? 'all' : Number(e.target.value)
+            setPairType(v)
+            persist({ pairType: v })
+          }}
+          title="Pair tipi"
+        >
+          <option value="all">Tümü</option>
+          {pairTypes.map((t) => (
+            <option key={t} value={t}>
+              Tip {t}
+            </option>
+          ))}
+        </select>
+        <div className="seg" role="group" title="Spread hesaplama modu">
+          {(['LM', 'MM'] as const).map((m) => (
+            <button
+              key={m}
+              className={`sp-btn ${mode === m ? 'primary' : ''}`}
+              style={{ height: 24, padding: '0 8px' }}
+              onClick={() => {
+                setMode(m)
+                persist({ mode: m })
+              }}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="panel-body">
+        {error && <div className="placeholder down">Veri alınamadı: {error}</div>}
+        {!error && (
+          <AgGridReact<Row>
+            theme={gridTheme}
+            rowData={rowData}
+            columnDefs={columnDefs}
+            defaultColDef={{ resizable: true, sortable: true, suppressMovable: false }}
+            getRowId={(p: GetRowIdParams<Row>) => String(p.data.pairId)}
+            quickFilterText={filter}
+            animateRows={false}
+            asyncTransactionWaitMillis={100}
+            onGridReady={onGridReady}
+            onColumnResized={(e) => e.finished && onColumnChanged()}
+            onColumnMoved={(e) => e.finished && onColumnChanged()}
+            onSortChanged={onColumnChanged}
+            onColumnPinned={onColumnChanged}
+            overlayNoRowsTemplate={loaded ? '<span class="muted">Gösterilecek pair yok</span>' : 'Yükleniyor…'}
+          />
+        )}
+      </div>
+    </div>
+  )
+}

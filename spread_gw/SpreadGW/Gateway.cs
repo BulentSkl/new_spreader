@@ -48,21 +48,14 @@ namespace SpreadGW
 
         private DSClient ds_client;
 
-        public void Start(string local_ip)
+        /// <summary>
+        /// Gateway'i başlatır. Config, web host'u tarafından (appsettings.json + appsettings.Local.json + env) sağlanır.
+        /// </summary>
+        public void Start(string local_ip, IConfiguration config)
         {
             AppLogger.Instance.Log("INFO", "SpreadGW Starting...");
 
-            string jsonPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-
-            if (!File.Exists(jsonPath))
-            {
-                AppLogger.Instance.Log("ERROR", $"appsettings.json not found : {jsonPath} ");
-                return;
-            }
-
-            var config = new ConfigurationBuilder()
-                .AddJsonFile(jsonPath, optional: false, reloadOnChange: false)
-                .Build();
+            SpreadDB.ConnectionString = config.GetConnectionString("SpreadDB");
 
             AppSettings.SpreadDBPath = config["paths:SpreadDBPath"];
             AppSettings.ChartDBPath = config["paths:ChartDBPath"];
@@ -102,6 +95,7 @@ namespace SpreadGW
             CheckAndLoadSpanFile();
 
             clientTCPService.OnClientMessageReceived += ClientTCPService_OnClientMessageReceived;
+            clientTCPService.LocalPort = int.TryParse(config["connections:LegacyTcpPort"], out var tcpPort) ? tcpPort : 2727;
             _ = clientTCPService.StartAsync(local_ip);
 
             var acc_defs = SpreadDB.Instance.GetAccounts();
@@ -115,7 +109,7 @@ namespace SpreadGW
             }
             CheckOfflineMessages();
 
-            ds_client = new DSClient("/tmp/my_gateway_socket");
+            ds_client = new DSClient(config["connections:EngineSocket"] ?? "/tmp/my_gateway_socket");
             ds_client.OnMarketData += OnMarketDataUpdate;
             ds_client.OnTicketChanged += Pipesrv_OnTicketChange;
             ds_client.OnMarketTime += Pipesrv_OnMarketTime;
@@ -690,6 +684,7 @@ namespace SpreadGW
             var pair_struct = pair.ToStruct();
             var data = StructHelper.ToArray(pair_struct);
             clientTCPService?.SendData(data, OutPacketType.PairData);
+            SpreadGW.Web.WebBridge.Instance?.PublishPair(pair);
             if (mBridgeClient != null)
                 mBridgeClient.SendMarketData(pair);
             if (pair.SpotAsk != 0 && pair.SpotBid != 0 && pair.FutureAsk != 0 && pair.FutureBid != 0)

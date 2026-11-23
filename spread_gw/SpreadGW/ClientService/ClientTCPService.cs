@@ -13,10 +13,13 @@ namespace SpreadGW.ClientService
 
         TCPServer tcp_server;
 
+        /// <summary>WinForms client'larının bağlandığı eski TCP portu.</summary>
+        public int LocalPort { get; set; } = 2727;
+
         public async Task StartAsync(string local_ip)
         {
             tcp_server = new TCPServer();
-            tcp_server.LocalPort = 2727;
+            tcp_server.LocalPort = LocalPort;
             //  tcp_server.LocalIpAddress = "127.0.0.1";
             /* tcp_server.LocalIpAddress = "10.46.69.198";
              if (!string.IsNullOrEmpty(local_ip))
@@ -206,6 +209,7 @@ namespace SpreadGW.ClientService
             var bytes = Encoding.ASCII.GetBytes(strData);
             if (tcp_server != null)
                 tcp_server.SendToClientsAsync(bytes, (byte)ptype);
+            SpreadGW.Web.WebBridge.Instance?.Forward(ptype, strData);
         }
 
         public void SendData(string strData, OutPacketType ptype)
@@ -213,6 +217,7 @@ namespace SpreadGW.ClientService
             var bytes = Encoding.ASCII.GetBytes(strData);
             if (tcp_server != null)
                 tcp_server.SendToClientsAsync(bytes, (byte)ptype);
+            SpreadGW.Web.WebBridge.Instance?.Forward(ptype, strData);
         }
 
         public void SendData(byte[] data, OutPacketType ptype)

@@ -16,6 +16,9 @@ namespace SpreadGW.DB
         private static readonly object _write_db_lock = new object();
         public static string DBPath { get; set; }
 
+        /// <summary>Postgres bağlantı cümlesi. Program başlangıcında config'den (ConnectionStrings:SpreadDB) atanır.</summary>
+        public static string ConnectionString { get; set; }
+
         private readonly string _connectionString;
         private NpgsqlConnection _connection = null;
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
@@ -25,7 +28,9 @@ namespace SpreadGW.DB
 
         private SpreadDB(string dbPath)
         {
-            _connectionString = new NpgsqlConnectionStringBuilder { Host = "127.0.0.1", Database = "spreadeng", Username = "postgres", Password = "Aa741852" }.ToString();
+            if (string.IsNullOrWhiteSpace(ConnectionString))
+                throw new InvalidOperationException("ConnectionStrings:SpreadDB tanımlı değil (appsettings.Local.json veya ConnectionStrings__SpreadDB env).");
+            _connectionString = ConnectionString;
             _ = ProcessQueueAsync();
         }
 

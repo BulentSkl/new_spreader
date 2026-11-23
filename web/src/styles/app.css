@@ -1,0 +1,105 @@
+/* ---------- Uygulama iskeleti ---------- */
+.app { display: flex; flex-direction: column; height: 100%; }
+.workspace { flex: 1; min-height: 0; position: relative; padding: 3px; }
+.workspace > div { height: 100%; }
+
+/* ---------- Üst bar ---------- */
+.topbar {
+  height: var(--sp-topbar-height); flex: none;
+  display: flex; align-items: center; gap: 8px; padding: 0 10px;
+  background: var(--sp-surface-2); border-bottom: 1px solid var(--sp-border);
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .04em; margin-right: 8px; }
+.brand-mark {
+  width: 22px; height: 22px; border-radius: 5px;
+  background: linear-gradient(135deg, var(--sp-accent), #3dd6c6);
+}
+.topbar-spacer { flex: 1; }
+.topbar .sep { width: 1px; height: 20px; background: var(--sp-border); margin: 0 4px; }
+.dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sp-warn); display: inline-block; }
+
+.conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sp-text-muted); }
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sp-text-dim); }
+.conn.connected .conn-dot { background: var(--sp-up); box-shadow: 0 0 6px var(--sp-up); }
+.conn.connecting .conn-dot, .conn.reconnecting .conn-dot { background: var(--sp-warn); animation: blink 1s infinite; }
+.conn.disconnected .conn-dot { background: var(--sp-down); }
+@keyframes blink { 50% { opacity: .3; } }
+
+.menu-anchor { position: relative; }
+
+/* ---------- Bildirim şeridi ---------- */
+.notice {
+  display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+  background: rgba(56, 189, 248, .08); border-bottom: 1px solid rgba(56, 189, 248, .25);
+  color: #bfe6fb; font-size: 12px;
+}
+.notice .sp-btn { height: 22px; }
+
+/* ---------- Grup başlık butonları ---------- */
+.group-actions { display: flex; align-items: center; height: 100%; padding: 0 4px; gap: 2px; }
+.ga-btn {
+  width: 24px; height: 24px; display: grid; place-items: center;
+  background: none; border: 0; border-radius: 4px; color: var(--sp-text-muted); cursor: pointer;
+}
+.ga-btn:hover { background: var(--sp-surface-3); color: var(--sp-text); }
+
+/* ---------- Watermark ---------- */
+.watermark { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.watermark-title { font-size: 15px; font-weight: 600; }
+.watermark-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 520px; }
+
+/* ---------- Panel genel ---------- */
+.panel { height: 100%; display: flex; flex-direction: column; background: var(--sp-surface); }
+.panel-toolbar {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px;
+  border-bottom: 1px solid var(--sp-border);
+}
+.panel-title { font-weight: 600; }
+.panel-sub { color: var(--sp-text-dim); font-size: 12px; }
+.panel-body { flex: 1; min-height: 0; position: relative; }
+.panel-toolbar .sp-input { height: 24px; width: 160px; }
+
+/* Panel genişliği daraldığında araç çubuğundaki ikincil öğeleri gizle */
+.panel { container-type: inline-size; }
+@container (max-width: 480px) {
+  .hide-narrow { display: none !important; }
+}
+
+/* ---------- Placeholder ---------- */
+.placeholder { height: 100%; display: grid; place-items: center; text-align: center; padding: 16px; }
+.placeholder h3 { margin: 0 0 6px; font-size: 14px; }
+
+/* ---------- Login ---------- */
+.login-wrap {
+  height: 100%; display: grid; place-items: center;
+  background: radial-gradient(1200px 600px at 20% 0%, rgba(124,92,255,.12), transparent 60%), var(--sp-bg);
+}
+.login-card {
+  width: 340px; padding: 28px; border-radius: 10px;
+  background: var(--sp-surface); border: 1px solid var(--sp-border);
+  box-shadow: 0 24px 60px rgba(0,0,0,.5);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.login-card h1 { margin: 0; font-size: 18px; }
+.login-card label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--sp-text-muted); }
+.login-card .sp-btn { height: 36px; justify-content: center; }
+.login-error { color: var(--sp-down); font-size: 12px; min-height: 16px; }
+
+/* ---------- Diyalog ---------- */
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 3000; }
+.dialog {
+  width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 8px;
+  background: var(--sp-surface-2); border: 1px solid var(--sp-border-strong);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.dialog h3 { margin: 0; font-size: 15px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- AG Grid hücre vurguları ---------- */
+.cell-up { color: var(--sp-up); }
+.cell-down { color: var(--sp-down); }
+.ag-cell.flash-up { background-color: var(--sp-up-soft) !important; }
+.ag-cell.flash-down { background-color: var(--sp-down-soft) !important; }
+
+.yld-mid { color: var(--sp-info); }
+.seg { display: inline-flex; gap: 2px; }

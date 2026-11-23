@@ -1,44 +1,135 @@
-﻿
-using Newtonsoft.Json;
-using SpreadGW;
-using SpreadGW.ClientService;
-using SpreadGW.ClientService.Incoming;
-using SpreadGW.ClientService.Outgoing;
-using SpreadGW.ClientService.TCP;
-using SpreadGW.Pipe;
-using System.Diagnostics;
-using System.Net.Sockets;
-
-using SpreadGW.Geneks;
-using SpreadGW.Geneks.Hisse;
-using SpreadGW.Geneks.VIOP;
-using System;
-using System.Diagnostics.Contracts;
-using SpreadGW.DB;
+﻿using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
+using Npgsql;
+using SpreadGW.Web;
 
 namespace SpreadGW
 {
     public class Program
     {
-        static Gateway gw = new Gateway();
-
-        public static async Task Main(string[] args)
+        public static void Main(string[] args)
         {
-           CancellationTokenSource Ct = new();
-            string local_ip = "192.168.1.88";
-            if (args.Length > 0)
-                local_ip = args[0];
-            gw.Start(local_ip);
+            // Geriye uyumluluk: ilk argüman eskiden olduğu gibi local IP olabilir ("SpreadGW 127.0.0.1").
+            string localIp = args.Length > 0 && !args[0].StartsWith('-') ? args[0] : "192.168.1.88";
+            var hostArgs = args.Length > 0 && !args[0].StartsWith('-') ? args[1..] : args;
 
-        await Task.Delay(Timeout.Infinite, Ct.Token).ConfigureAwait(false);
-/*            while (true)
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
-                string cmd = Console.ReadLine();
+                Args = hostArgs,
+                // systemd altında çalışırken de appsettings/certs/wwwroot uygulama klasöründen okunur
+                ContentRootPath = AppContext.BaseDirectory,
+            });
 
-                gw.ProcUserCmd(cmd);
-                if (cmd == "q")
-                    break;
-            }*/
+            // Gizli/yerel ayarlar (repoya girmez). Prod'da env değişkenleri de kullanılabilir:
+            //   ConnectionStrings__SpreadDB="Host=...;Password=..."
+            builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
+            builder.Configuration.AddEnvironmentVariables();
+
+            var connStr = builder.Configuration.GetConnectionString("SpreadDB")
+                ?? throw new InvalidOperationException("ConnectionStrings:SpreadDB tanımlı değil.");
+
+            // ---------- Servisler ----------
+            builder.Services.AddSingleton(NpgsqlDataSource.Create(connStr));
+            builder.Services.AddSingleton<WebDb>();
+            builder.Services.AddSingleton<WebBridge>();
+            builder.Services.AddHostedService<PairPushService>();
+
+            // Gateway:Enabled=false → yalnızca web katmanı (engine/aracı kurum bağlantısı yok).
+            // Web:DemoFeed=true → (yalnızca Gateway kapalıyken) sahte pair fiyatları.
+            bool gatewayEnabled = builder.Configuration.GetValue("Gateway:Enabled", true);
+            if (gatewayEnabled)
+            {
+                builder.Services.AddSingleton<Gateway>();
+                builder.Services.AddSingleton<IPairSource, GatewayPairSource>();
+                builder.Services.AddHostedService(sp => new GatewayHostedService(
+                    sp.GetRequiredService<Gateway>(), sp.GetRequiredService<WebBridge>(),
+                    builder.Configuration, localIp, sp.GetRequiredService<ILogger<GatewayHostedService>>()));
+            }
+            else if (builder.Configuration.GetValue("Web:DemoFeed", false))
+            {
+                builder.Services.AddSingleton<DemoPairFeed>();
+                builder.Services.AddSingleton<IPairSource>(sp => sp.GetRequiredService<DemoPairFeed>());
+                builder.Services.AddHostedService(sp => sp.GetRequiredService<DemoPairFeed>());
+            }
+            else
+            {
+                builder.Services.AddSingleton<IPairSource, EmptyPairSource>();
+            }
+
+            var sessionHours = builder.Configuration.GetValue("Web:SessionHours", 12);
+            builder.Services
+                .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddCookie(o =>
+                {
+                    o.Cookie.Name = "spread.auth";
+                    o.Cookie.HttpOnly = true;
+                    o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                    o.Cookie.SameSite = SameSiteMode.Strict;
+                    o.ExpireTimeSpan = TimeSpan.FromHours(sessionHours);
+                    o.SlidingExpiration = true;
+                    // SPA: yönlendirme yerine durum kodu
+                    o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = 401; return Task.CompletedTask; };
+                    o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = 403; return Task.CompletedTask; };
+                });
+            builder.Services.AddAuthorizationBuilder()
+                .AddPolicy("Admin", p => p.RequireRole(Roles.Admin));
+
+            builder.Services.AddRateLimiter(o =>
+            {
+                o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
+                    ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+            });
+
+            builder.Services.AddSignalR(o =>
+            {
+                o.KeepAliveInterval = TimeSpan.FromSeconds(10);
+                o.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
+            });
+
+            // ---------- Pipeline ----------
+            var app = builder.Build();
+
+            app.UseForwardedHeaders(new ForwardedHeadersOptions
+            {
+                ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+            });
+            app.UseDefaultFiles();
+            app.UseStaticFiles();
+            app.UseRateLimiter();
+            app.UseAuthentication();
+            app.UseAuthorization();
+
+            app.MapWebApi();
+            app.MapHub<TradingHub>("/hub");
+            // Bilinmeyen API yolları SPA'ya düşmesin
+            app.Map("/api/{**rest}", () => Results.NotFound());
+            // SPA: diğer bilinmeyen yollar index.html'e
+            app.MapFallbackToFile("index.html");
+
+            app.Run();
         }
+    }
+
+    /// <summary>Mevcut Gateway'i web host'unun yaşam döngüsü içinde başlatır.</summary>
+    public sealed class GatewayHostedService(
+        Gateway gateway, WebBridge bridge, IConfiguration config, string localIp, ILogger<GatewayHostedService> log)
+        : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _ = bridge; // WebBridge.Instance'ın Gateway'den önce oluşmasını garanti eder
+            // Gateway.Start senkron ve DB/ağ işleri yapıyor; web host'unu bekletmemek için arka planda.
+            _ = Task.Run(() =>
+            {
+                try { gateway.Start(localIp, config); }
+                catch (Exception ex) { log.LogCritical(ex, "Gateway başlatılamadı"); }
+            }, cancellationToken);
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }
