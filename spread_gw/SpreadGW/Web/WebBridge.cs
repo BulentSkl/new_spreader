@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
-using Newtonsoft.Json.Linq;
-using SpreadGW.ClientService;
+using SpreadGW.DB;
+using SpreadGW.Engine;
+using SpreadGW.Geneks;
+using SpreadGW.Positions;
 
 namespace SpreadGW.Web;
 
@@ -21,115 +23,129 @@ public sealed record PairTick(
         p.BidYield_MM, p.AskYield_MM, p.BidYield_LM, p.AskYield_LM);
 }
 
-/// <summary>
-/// Gateway iç olaylarını SignalR'a aktaran köprü.
-/// Gateway kodu singleton tabanlı olduğu için <see cref="Instance"/> üzerinden erişilir;
-/// web host'u başlamadan (ör. testlerde) null olabilir.
-/// </summary>
-public sealed class WebBridge
+/// <summary>SignalR olay adları (web/src/api/hub.ts ile aynı).</summary>
+public static class HubEvents
 {
-    public static WebBridge? Instance { get; private set; }
+    public const string Pairs = "pairs";
+    public const string MarketTime = "marketTime";
+    public const string Ticket = "ticket";
+    public const string Order = "order";
+    public const string PairPosition = "pairPosition";
+    public const string SymbolPositions = "symbolPositions";
+    public const string PositionsReloaded = "positionsReloaded";
+    public const string Margin = "margin";
+    public const string Job = "job";
+    public const string StopOrder = "stopOrder";
+    public const string BackOfficePositions = "backOfficePositions";
+    public const string LadderSnapshot = "ladderSnapshot";
+    public const string LadderDelta = "ladderDelta";
+}
 
-    private readonly IHubContext<TradingHub> _hub;
-    private readonly ILogger<WebBridge> _log;
-
-    // Her pair için yalnızca son değer tutulur; periyodik olarak toplu gönderilir.
+/// <summary>
+/// Gateway olaylarını tarayıcılara ileten tek nokta. Hesaba ait olaylar yalnızca o hesabın
+/// grubuna gider (kullanıcı sadece yetkili olduğu hesapların grubundadır).
+/// Yüksek frekanslı akışlar (pair, ladder) biriktirilip <see cref="FlushAsync"/> ile toplu gönderilir.
+/// </summary>
+public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> log)
+{
     private readonly ConcurrentDictionary<long, PairTick> _pendingPairs = new();
+    private readonly ConcurrentDictionary<long, PendingLadder> _pendingLadders = new();
 
-    // Market geneli (hesaptan bağımsız) paket tipleri
-    private static readonly HashSet<OutPacketType> MarketWide =
-    [
-        OutPacketType.PairData, OutPacketType.MarketTime,
-        OutPacketType.LadderSnapshot, OutPacketType.LadderDelta,
-    ];
-
-    public WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> log)
+    private sealed class PendingLadder
     {
-        _hub = hub;
-        _log = log;
-        Instance = this;
+        public readonly Lock Sync = new();
+        public decimal Vwap;
+        public readonly Dictionary<decimal, LadderLevelDto> Bids = new();
+        public readonly Dictionary<decimal, LadderLevelDto> Asks = new();
     }
 
-    /// <summary>Gateway'in hesapladığı son pair değerlerinin önbelleği.</summary>
-    public void PublishPair(SpreadPair pair) => _pendingPairs[pair.PairID] = PairTick.From(pair);
+    // ---------------- Piyasa ----------------
 
+    public void PublishPair(SpreadPair pair) => _pendingPairs[pair.PairID] = PairTick.From(pair);
     public void PublishTick(PairTick tick) => _pendingPairs[tick.PairId] = tick;
 
-    /// <summary>Bekleyen pair güncellemelerini tek mesajda gönderir.</summary>
-    public async Task FlushPairsAsync(CancellationToken ct)
+    public void MarketTime(long seconds) => Send(HubGroups.Market, HubEvents.MarketTime, seconds);
+
+    public Task LadderSnapshotTo(string connectionId, LadderSnapshotDto snap) =>
+        hub.Clients.Client(connectionId).SendAsync(HubEvents.LadderSnapshot, snap);
+
+    public void LadderSnapshot(LadderSnapshotDto snap)
     {
-        if (_pendingPairs.IsEmpty) return;
-
-        var batch = new List<PairTick>(_pendingPairs.Count);
-        foreach (var id in _pendingPairs.Keys)
-            if (_pendingPairs.TryRemove(id, out var tick))
-                batch.Add(tick);
-
-        if (batch.Count > 0)
-            await _hub.Clients.Group(HubGroups.Market).SendAsync("pairs", batch, ct);
+        _pendingLadders.TryRemove(snap.OrderbookId, out _); // snapshot bekleyen delta'ları geçersiz kılar
+        Send(HubGroups.Ladder(snap.OrderbookId), HubEvents.LadderSnapshot, snap);
     }
 
-    /// <summary>
-    /// GW'nin TCP client'larına gönderdiği JSON paketin bir kopyasını web'e iletir.
-    /// Paket hesap bilgisi (AccountID) taşıyorsa yalnızca o hesabın grubuna gider.
-    /// </summary>
-    public void Forward(OutPacketType type, string json)
+    /// <param name="side">0 = bid, 1 = ask</param>
+    public void LadderLevel(long orderbookId, decimal vwap, sbyte side, LadderLevelDto level)
     {
-        try
+        var p = _pendingLadders.GetOrAdd(orderbookId, _ => new PendingLadder());
+        lock (p.Sync)
         {
-            var name = type.ToString();
-
-            if (MarketWide.Contains(type))
-            {
-                _ = _hub.Clients.Group(HubGroups.Market).SendAsync("evt", name, json);
-                return;
-            }
-
-            var accountIds = ExtractAccountIds(json);
-            if (accountIds.Count == 0)
-            {
-                // Hesabı belirsiz paketler: güvenli tarafta kal, yalnızca admin'lere.
-                _ = _hub.Clients.Group(HubGroups.Admins).SendAsync("evt", name, json);
-                return;
-            }
-
-            foreach (var accId in accountIds)
-                _ = _hub.Clients.Group(HubGroups.Account(accId)).SendAsync("evt", name, json);
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "Web forward hatası ({Type})", type);
+            p.Vwap = vwap;
+            (side == 0 ? p.Bids : p.Asks)[level.Price] = level;
         }
     }
 
-    private static HashSet<long> ExtractAccountIds(string json)
-    {
-        var result = new HashSet<long>();
-        JToken token;
-        try { token = JToken.Parse(json); }
-        catch { return result; }
+    // ---------------- Hesaba ait olaylar ----------------
 
-        void Collect(JToken t)
+    public void TicketUpdated(BaseTicket t) => SendAcc(t.AccountID, HubEvents.Ticket, TicketDto.From(t));
+    public void OrderUpdated(BIST_Order o) => SendAcc(o.AccountID, HubEvents.Order, OrderDto.From(o));
+    public void PairPositionUpdated(PairPosition p) => SendAcc(p.AccountID, HubEvents.PairPosition, PairPositionDto.From(p));
+
+    /// <summary>Değişen sembol pozisyon özetleri (diff).</summary>
+    public void SymbolPositionsChanged(long accountId, IEnumerable<SymbolPosSum> items)
+    {
+        var list = items.Select(SymbolPositionDto.From).ToList();
+        if (list.Count > 0) SendAcc(accountId, HubEvents.SymbolPositions, list);
+    }
+
+    /// <summary>Pozisyonlar sunucuda yeniden kuruldu; istemci tam listeyi yeniden çekmeli.</summary>
+    public void PositionsReloaded(long accountId) => SendAcc(accountId, HubEvents.PositionsReloaded, accountId);
+
+    public void MarginUpdated(MarginInfo m) => SendAcc(m.AccountID, HubEvents.Margin, m);
+    public void JobUpdated(BotJob j) => SendAcc(j.AccountID, HubEvents.Job, j);
+    public void StopOrderUpdated(StopOrderInfo s) => SendAcc(s.AccountId, HubEvents.StopOrder, s);
+
+    public void BackOfficePositions(long accountId, string market, List<BackOfficePositionDto> items) =>
+        SendAcc(accountId, HubEvents.BackOfficePositions, new { accountId, market, items });
+
+    // ---------------- Toplu gönderim ----------------
+
+    public async Task FlushAsync(CancellationToken ct)
+    {
+        if (!_pendingPairs.IsEmpty)
         {
-            if (t is JObject o &&
-                o.GetValue("AccountID", StringComparison.OrdinalIgnoreCase) is JToken v &&
-                v.Type is JTokenType.Integer or JTokenType.String &&
-                long.TryParse(v.ToString(), out var id) && id > 0)
-                result.Add(id);
+            var batch = new List<PairTick>(_pendingPairs.Count);
+            foreach (var id in _pendingPairs.Keys)
+                if (_pendingPairs.TryRemove(id, out var tick))
+                    batch.Add(tick);
+            if (batch.Count > 0)
+                await hub.Clients.Group(HubGroups.Market).SendAsync(HubEvents.Pairs, batch, ct);
         }
 
-        if (token is JArray arr)
-            foreach (var item in arr) Collect(item);
-        else
-            Collect(token);
+        foreach (var obId in _pendingLadders.Keys)
+        {
+            if (!_pendingLadders.TryRemove(obId, out var p)) continue;
+            LadderDeltaDto dto;
+            lock (p.Sync)
+                dto = new LadderDeltaDto(obId, p.Vwap, p.Bids.Values.ToList(), p.Asks.Values.ToList());
+            await hub.Clients.Group(HubGroups.Ladder(obId)).SendAsync(HubEvents.LadderDelta, dto, ct);
+        }
+    }
 
-        return result;
+    private void SendAcc(long accountId, string evt, object payload) => Send(HubGroups.Account(accountId), evt, payload);
+
+    private void Send(string group, string evt, object payload)
+    {
+        // Gateway thread'lerini bloklamamak için beklenmez; hatalar loglanır.
+        hub.Clients.Group(group).SendAsync(evt, payload).ContinueWith(
+            t => log.LogWarning(t.Exception, "Hub gönderim hatası ({Event})", evt),
+            TaskContinuationOptions.OnlyOnFaulted);
     }
 }
 
-/// <summary>Pair güncellemelerini sabit aralıkla toplu gönderen servis.</summary>
-public sealed class PairPushService(WebBridge bridge, IConfiguration config, ILogger<PairPushService> log)
-    : BackgroundService
+/// <summary>Pair ve ladder güncellemelerini sabit aralıkla toplu gönderen servis.</summary>
+public sealed class PushService(WebBridge bridge, IConfiguration config, ILogger<PushService> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -137,9 +153,9 @@ public sealed class PairPushService(WebBridge bridge, IConfiguration config, ILo
         using var timer = new PeriodicTimer(interval);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            try { await bridge.FlushPairsAsync(stoppingToken); }
+            try { await bridge.FlushAsync(stoppingToken); }
             catch (OperationCanceledException) { break; }
-            catch (Exception ex) { log.LogWarning(ex, "Pair push hatası"); }
+            catch (Exception ex) { log.LogWarning(ex, "Push hatası"); }
         }
     }
 }

@@ -53,3 +53,128 @@ export interface LayoutSummary {
 export interface LayoutDoc extends LayoutSummary {
   layout: unknown
 }
+
+// ---------------- Hesap olayları (spread_gw/SpreadGW/Web/Dtos.cs) ----------------
+
+export interface Ticket {
+  ticketId: number
+  accountId: number
+  pairId: number
+  ticker: string
+  side: 'Buy' | 'Sell' | string
+  quantity: number
+  cumQty: number
+  leavesQty: number
+  spread: number
+  avgSpread: number
+  timeStamp: string
+  status: string
+  owner: string
+  reason: string
+  execType: number
+  execParams: string
+}
+
+export interface Order {
+  orderBookId: number
+  symbol: string
+  orderToken: string
+  origOrderToken: string
+  channel: string
+  ticketId: number
+  pairId: number
+  accountId: number
+  side: string
+  orderId: number
+  quantity: number
+  cumQty: number
+  leavesQty: number
+  price: number
+  avgPrice: number
+  timeInForce: number
+  orderState: number
+  orderStatus: string
+  description: string
+  cancelReason: number
+  timeStamp: string
+}
+
+export interface PairPosition {
+  pairId: number
+  accountId: number
+  futureQty: number
+  spotQty: number
+  avgSpread: number
+  adjAvgSpread: number
+  lastUpdate: string
+  hasError: boolean
+  errorMessage: string
+}
+
+export interface SymbolPosition {
+  accountId: number
+  symbol: string
+  market: string
+  side: string
+  openQty: number
+  avgPrice: number
+}
+
+export interface Margin {
+  accountID: number
+  accountName: string
+  channelName: string
+  overall: number
+  cash: number
+  t1Cash: number
+  t2Cash: number
+  used: number
+  available: number
+  withdrawableCash: number
+  creditLimit: number
+  creditAvailable: number
+  intradayNet: number
+  fundAmount: number
+  apiConnected: boolean
+  updateTime: string
+}
+
+export interface StopOrder {
+  stopOrderId: number
+  orderbookId: number
+  side: string
+  qty: number
+  ruleType: number
+  ruleValue: number
+  status: number
+  accountId: number
+}
+
+export interface LadderLevel {
+  price: number
+  qty: number
+  count: number
+}
+
+export interface LadderSnapshot {
+  orderbookId: number
+  symbol: string
+  upperLimit: number
+  lowerLimit: number
+  vwap: number
+  bids: LadderLevel[]
+  asks: LadderLevel[]
+}
+
+export interface LadderDelta {
+  orderbookId: number
+  vwap: number
+  bids: LadderLevel[]
+  asks: LadderLevel[]
+}
+
+export interface CommandResult {
+  ok: boolean
+  error: string | null
+  id: number | null
+}

@@ -16,6 +16,8 @@ spread_engine  — C++20 / DPDK, ITCH/OUCH, botlar
 | `spread_gw/SpreadGW/` | Sunucu. Web katmanı `Web/` altında |
 | `spread_gw/SpreadGW/DB/sql/` | Veritabanı migration script'leri |
 | `spread_gw/scripts/gen-cert.sh` | Self-signed TLS sertifikası üretir |
+| `schema/spreadgw.fbs` | Engine ↔ Gateway mesaj şeması (tek kaynak) |
+| `scripts/gen-flatbuffers.sh` | Şemadan C++ (engine) ve C# (gateway) kodunu üretir |
 | `web/` | React arayüzü |
 
 ## Kurulum (bir kez)
@@ -23,7 +25,10 @@ spread_engine  — C++20 / DPDK, ITCH/OUCH, botlar
 ```bash
 # 1) Gizli ayarlar (repoya girmez)
 cat > spread_gw/SpreadGW/appsettings.Local.json <<'EOF'
-{ "ConnectionStrings": { "SpreadDB": "Host=127.0.0.1;Database=spreadeng;Username=postgres;Password=..." } }
+{
+  "ConnectionStrings": { "SpreadDB": "Host=127.0.0.1;Database=spreadeng;Username=postgres;Password=..." },
+  "connections": { "MBridgeDeviceKey": "..." }
+}
 EOF
 #    Prod'da alternatif: ConnectionStrings__SpreadDB ortam değişkeni
 
@@ -60,6 +65,20 @@ cd spread_gw/SpreadGW && dotnet publish -c Release -o /opt/spread
 ```
 
 Uygulama adresi: `https://<sunucu-ip>:7443` (port: `appsettings.json → Kestrel`).
+
+## Gateway ↔ tarayıcı sözleşmesi
+
+- **Olaylar** (sunucu → tarayıcı): `Web/WebBridge.cs → HubEvents`. Hesaba ait olaylar yalnızca o hesabın
+  SignalR grubuna gider. Pair ve ladder güncellemeleri `Web:PairPushIntervalMs` aralığıyla toplu gönderilir.
+- **Komutlar** (tarayıcı → sunucu): `Web/TradingHub.cs` metodları. Hesap yetkisi her komutta sunucuda
+  doğrulanır; `Owner`/kullanıcı adı ve emir referansı (ShortCode) oturumdan alınır.
+- DTO'lar: `Web/Dtos.cs`, `Web/Commands.cs` ↔ `web/src/api/types.ts`.
+- Engine'e giden mesajlar: `Engine/EngineLink.cs` (thread-safe).
+
+## Loglar
+
+- Gateway iş logları: `paths:LogPath` (varsayılan `<DataPath>/logs`)
+- Web host logları: konsol (systemd altında journal)
 
 ## Roller
 

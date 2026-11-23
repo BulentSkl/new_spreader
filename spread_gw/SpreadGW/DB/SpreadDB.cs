@@ -4,7 +4,6 @@ using spreadgw;
 using SpreadGW.Positions;
 using System;
 using System.Collections.Concurrent;
-using SpreadGW.ClientService;
 
 namespace SpreadGW.DB
 {
@@ -144,7 +143,7 @@ namespace SpreadGW.DB
             }
             else if (item.ItemType == QueueItemType.SaveStopOrder)
             {
-                await SaveStopOrderAsync(item.Item as TCPStopOrderUpdate);
+                await SaveStopOrderAsync(item.Item as SpreadGW.Engine.StopOrderInfo);
             }
         }
 
@@ -813,7 +812,7 @@ namespace SpreadGW.DB
             }
         }
 
-        public async Task SaveStopOrderAsync(TCPStopOrderUpdate stopOrder)
+        public async Task SaveStopOrderAsync(SpreadGW.Engine.StopOrderInfo stopOrder)
         {
             using (var _connection = new NpgsqlConnection(_connectionString))
             {
@@ -834,14 +833,14 @@ namespace SpreadGW.DB
                 {
                     using var command = _connection.CreateCommand();
                     command.CommandText = commandText;
-                    command.Parameters.AddWithValue("@stop_order_id", stopOrder.stop_order_id);
-                    command.Parameters.AddWithValue("@orderbook_id", stopOrder.orderbook_id);
-                    command.Parameters.AddWithValue("@side", stopOrder.side ?? (object)DBNull.Value);
-                    command.Parameters.AddWithValue("@qty", stopOrder.qty);
-                    command.Parameters.AddWithValue("@rule_type", stopOrder.rule_type);
-                    command.Parameters.AddWithValue("@rule_value", stopOrder.rule_value);
-                    command.Parameters.AddWithValue("@status", stopOrder.status);
-                    command.Parameters.AddWithValue("@account_id", stopOrder.account_id);
+                    command.Parameters.AddWithValue("@stop_order_id", stopOrder.StopOrderId);
+                    command.Parameters.AddWithValue("@orderbook_id", stopOrder.OrderbookId);
+                    command.Parameters.AddWithValue("@side", stopOrder.Side ?? (object)DBNull.Value);
+                    command.Parameters.AddWithValue("@qty", stopOrder.Qty);
+                    command.Parameters.AddWithValue("@rule_type", stopOrder.RuleType);
+                    command.Parameters.AddWithValue("@rule_value", stopOrder.RuleValue);
+                    command.Parameters.AddWithValue("@status", stopOrder.Status);
+                    command.Parameters.AddWithValue("@account_id", stopOrder.AccountId);
                     command.Parameters.AddWithValue("@create_date", DateTime.Now.Date);
 
                     await command.ExecuteNonQueryAsync();
@@ -1322,7 +1321,7 @@ namespace SpreadGW.DB
             EnqueueWrite(item);
         }
 
-        public void SaveStopOrder(TCPStopOrderUpdate so)
+        public void SaveStopOrder(SpreadGW.Engine.StopOrderInfo so)
         {
             DBQueueItem item = new();
             item.ItemType = QueueItemType.SaveStopOrder;

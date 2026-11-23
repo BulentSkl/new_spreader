@@ -5,7 +5,11 @@ namespace SpreadGW
 {
     public class AppLogger : IDisposable
     {
-        public static AppLogger Instance { get; } = new AppLogger();
+        /// <summary>Log klasörü; ilk kullanımdan önce config'den (paths:LogPath) atanır.</summary>
+        public static string LogDirectory { get; set; } = "/etc/spreadgw/logs";
+
+        private static readonly Lazy<AppLogger> _instance = new(() => new AppLogger());
+        public static AppLogger Instance => _instance.Value;
 
         private readonly string _basePath;
         private static readonly object _lock = new object();
@@ -13,10 +17,18 @@ namespace SpreadGW
   
         public AppLogger()
         {
-            _basePath = "/etc/spreadgw/logs";          
-           
-
-            OpenFile();
+            _basePath = LogDirectory;
+            try
+            {
+                Directory.CreateDirectory(_basePath);
+                OpenFile();
+            }
+            catch (Exception ex)
+            {
+                // Log dosyası açılamazsa uygulama durmasın; konsola yaz (systemd journal'a düşer)
+                Console.Error.WriteLine($"AppLogger: '{_basePath}' açılamadı ({ex.Message}); loglar konsola yazılacak.");
+                _writer = new StreamWriter(Console.OpenStandardOutput(), Encoding.UTF8) { AutoFlush = true };
+            }
         }
 
         private void OpenFile()

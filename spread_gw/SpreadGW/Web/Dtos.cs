@@ -1,0 +1,69 @@
+using SpreadGW.Engine;
+using SpreadGW.DB;
+using SpreadGW.Positions;
+
+namespace SpreadGW.Web;
+
+// Tarayıcıya giden sözleşme. web/src/api/types.ts ile senkron tutulmalı.
+// Domain sınıfları doğrudan serileştirilmez: alan adları (Future_Quantity vb.) ve iç durum
+// web sözleşmesine sızmasın, değişiklikler tek yerden yönetilsin.
+
+public sealed record TicketDto(
+    long TicketId, long AccountId, long PairId, string Ticker, string Side,
+    long Quantity, long CumQty, long LeavesQty, double Spread, double AvgSpread,
+    DateTime TimeStamp, string Status, string Owner, string Reason, int ExecType, string ExecParams)
+{
+    public static TicketDto From(BaseTicket t) => new(
+        t.TicketID, t.AccountID, t.PairID, t.Ticker ?? "", t.Side ?? "",
+        t.Quantity, t.CumQty, t.LeavesQty, t.Spread, t.AvgSpread,
+        t.TimeStamp, t.Status ?? "", t.Owner ?? "", t.Reason ?? "", (int)t.ExecType, t.ExecParams ?? "");
+}
+
+public sealed record OrderDto(
+    long OrderBookId, string Symbol, string OrderToken, string OrigOrderToken, string Channel,
+    long TicketId, long PairId, long AccountId, string Side, long OrderId,
+    long Quantity, long CumQty, long LeavesQty, decimal Price, decimal AvgPrice,
+    long TimeInForce, long OrderState, string OrderStatus, string Description, long CancelReason, DateTime TimeStamp)
+{
+    public static OrderDto From(BIST_Order o) => new(
+        o.OrderBookID, o.Symbol ?? "", o.OrderToken ?? "", o.OrigOrderToken ?? "", o.Channel ?? "",
+        o.TicketID, o.PairID, o.AccountID, o.Side ?? "", o.OrderID,
+        o.Quantity, o.CumQty, o.LeavesQty, o.Price, o.AvgPrice,
+        o.TimeInForce, o.OrderState, o.OrderStatus ?? "", o.Description ?? "", o.CancelReason, o.TimeStamp);
+}
+
+public sealed record PairPositionDto(
+    long PairId, long AccountId, long FutureQty, long SpotQty, double AvgSpread, double AdjAvgSpread,
+    DateTime LastUpdate, bool HasError, string ErrorMessage)
+{
+    public static PairPositionDto From(PairPosition p) => new(
+        p.PairID, p.AccountID, p.Future_Quantity, p.Spot_Quantity, p.AvgSpread, p.AdjAvgSpread,
+        p.LastUpdate, p.HasError != 0, p.ErrorMessage ?? "");
+}
+
+public sealed record SymbolPositionDto(long AccountId, string Symbol, string Market, string Side, long OpenQty, decimal AvgPrice)
+{
+    public static SymbolPositionDto From(SymbolPosSum s) =>
+        new(s.AccountID, s.Symbol ?? "", s.Market ?? "", s.Side ?? "", s.OpenQty, s.AvgPrice);
+}
+
+public sealed record BackOfficePositionDto(long AccountId, string Market, string Symbol, decimal StartOfNet, decimal NetPosition);
+
+/// <summary>Ladder seviyesi: [fiyat, miktar, emir adedi]. Fiyat gerçek fiyattır (tick değil).</summary>
+public sealed record LadderLevelDto(decimal Price, long Qty, int Count);
+
+public sealed record LadderSnapshotDto(
+    long OrderbookId, string Symbol, decimal UpperLimit, decimal LowerLimit, decimal Vwap,
+    List<LadderLevelDto> Bids, List<LadderLevelDto> Asks)
+{
+    public static LadderSnapshotDto From(LadderBook b, decimal mult)
+    {
+        decimal P(long raw) => mult == 0 ? raw : raw / mult;
+        return new(b.OrderbookId, b.Symbol, P(b.UpperLimit), P(b.LowerLimit), P(b.Vwap),
+            b.Bids.Select(kv => new LadderLevelDto(P(kv.Key), kv.Value.Qty, kv.Value.Count)).ToList(),
+            b.Asks.Select(kv => new LadderLevelDto(P(kv.Key), kv.Value.Qty, kv.Value.Count)).ToList());
+    }
+}
+
+/// <summary>Değişen seviyeler; Qty = 0 seviyenin silindiğini belirtir.</summary>
+public sealed record LadderDeltaDto(long OrderbookId, decimal Vwap, List<LadderLevelDto> Bids, List<LadderLevelDto> Asks);

@@ -1,5 +1,4 @@
-﻿using SpreadGW.ClientService.Outgoing;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -46,30 +45,6 @@ namespace SpreadGW
                 DaysToExpire = days_to_expire;
             }
             catch (Exception) { }
-        }
-
-        public Struct_Pair ToStruct()
-        {
-            Struct_Pair pair = new Struct_Pair
-            {
-                PairID = PairID,
-                CalcType = (byte)CalcType,
-                SpotTicker = SpotTicker,
-                FutureSymbol = FutureSymCode,
-                SpotBid = SpotBid,
-                SpotAsk = SpotAsk,
-                AskSpread_LM = AskSpread_LM,
-                AskSpread_MM = AskSpread_MM,
-                AskYield_LM = AskYield_LM,
-                AskYield_MM = AskYield_MM,
-                BidSpread_LM = BidSpread_LM,
-                BidSpread_MM = BidSpread_MM,
-                BidYield_LM = BidYield_LM,
-                BidYield_MM = BidYield_MM,
-                FutureAsk = FutureAsk,
-                FutureBid = FutureBid,
-            };
-            return pair;
         }
     }
 }

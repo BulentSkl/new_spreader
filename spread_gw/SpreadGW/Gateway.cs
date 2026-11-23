@@ -1,57 +1,47 @@
-﻿using Google.FlatBuffers;
-using Microsoft.Extensions.Configuration;
+﻿using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
 using spreadgw;
-using SpreadGW.ClientService;
-using SpreadGW.ClientService.Incoming;
-using SpreadGW.ClientService.Outgoing;
 using SpreadGW.DB;
+using SpreadGW.Engine;
 using SpreadGW.Geneks;
-using SpreadGW.Geneks.Hisse;
-using SpreadGW.Geneks.VIOP;
-using SpreadGW.SPAN;
 using SpreadGW.Pipe;
 using SpreadGW.Positions;
-using System.Diagnostics;
-using System.Net.Sockets;
+using SpreadGW.SPAN;
+using SpreadGW.Web;
 using System.Text.Json;
 
 namespace SpreadGW
 {
-    public class Gateway
+    /// <summary>
+    /// Engine ile tarayıcılar (ve mobil köprü) arasındaki iş mantığı.
+    ///  - Engine olayları  → iş kuralları/DB → <see cref="WebBridge"/> (tipli, hesap bazlı)
+    ///  - Web komutları    → doğrulama → <see cref="EngineLink"/>
+    /// </summary>
+    public class Gateway(WebBridge web)
     {
-
-        private FlatBufferBuilder flat_builder = new FlatBufferBuilder(1024);
-        private FlatBufferBuilder _ladderBuilder = new FlatBufferBuilder(4096);
-        private SpreadGW.ClientService.LadderCache _ladderCache = new SpreadGW.ClientService.LadderCache();
-
-        private string SMS_OTP = "";
-        private ClientTCPService clientTCPService = new ClientTCPService();
-        //  private PipeServer pipesrv = new PipeServer();
-        //  private PipeServerBin price_pipe_srv = new PipeServerBin();
-        private OHLCManager ohlcManager = new OHLCManager();
+        private readonly LadderCache _ladderCache = new();
+        private readonly OHLCManager ohlcManager = new();
         private System.Timers.Timer tmrOneSec;
         private int cntMarginSent = 30;
         private int cntPosSent = 3;
-        private bool trade_received = false;
 
         private MBridgeClient mBridgeClient = null;
 
         // Mobil tarafin OP abonelikleri. ds_client ve mBridgeClient ayri thread'lerden
         // dokundugu icin erisim _mobileBookSubsLock ile korunuyor.
-        private readonly HashSet<long> _mobileBookSubs = new HashSet<long>();
-        private readonly object _mobileBookSubsLock = new object();
+        private readonly HashSet<long> _mobileBookSubs = new();
+        private readonly object _mobileBookSubsLock = new();
 
-        private HashSet<string> all_executions = new HashSet<string>();
-        private CancellationTokenSource cts = new CancellationTokenSource();
-        private object syncExec = new object();
+        private readonly HashSet<string> all_executions = new();
+        private readonly object syncExec = new();
 
         private DSClient ds_client;
+        private EngineLink _engine;
 
         /// <summary>
         /// Gateway'i başlatır. Config, web host'u tarafından (appsettings.json + appsettings.Local.json + env) sağlanır.
         /// </summary>
-        public void Start(string local_ip, IConfiguration config)
+        public void Start(IConfiguration config)
         {
             AppLogger.Instance.Log("INFO", "SpreadGW Starting...");
 
@@ -65,38 +55,28 @@ namespace SpreadGW
             if (config.GetSection("connections").Exists())
             {
                 AppSettings.MBridgeIP = config["connections:MBridgeIP"];
-                AppSettings.MBridgePort = int.Parse(config["connections:MBridgePort"]);
+                AppSettings.MBridgePort = int.Parse(config["connections:MBridgePort"] ?? "0");
                 AppLogger.Instance.Log("INFO", $"MBridgeIP: {AppSettings.MBridgeIP}");
                 AppLogger.Instance.Log("INFO", $"MBridgePort: {AppSettings.MBridgePort}");
             }
-            AppLogger.Instance.Log("INFO", $"SpreadDBPath: {AppSettings.SpreadDBPath}");
             AppLogger.Instance.Log("INFO", $"ChartDBPath: {AppSettings.ChartDBPath}");
             SpreadDB.DBPath = AppSettings.SpreadDBPath;
             ChartDB.DBPath = AppSettings.ChartDBPath;
             SymbolStore.Instance.Init();
+
+            // Engine bağlantısı komutlardan önce hazır olmalı
+            ds_client = new DSClient(config["connections:EngineSocket"] ?? "/tmp/my_gateway_socket");
+            _engine = new EngineLink(ds_client);
 
             tmrOneSec = new System.Timers.Timer(1000);
             tmrOneSec.Elapsed += TmrOneSec_Elapsed;
             tmrOneSec.Start();
 
             TicketIDGenerator.Init();
-            //   PositionManager.Instance.Init();
             SpreadCalculator.Instance.OnSpreadCalculated += Calculator_OnSpreadCalculated;
-            var pairs = SpreadDB.Instance.GetPairList();
-
-
-            PairStore.Clear();
-            foreach (var pd in pairs)
-                if (pd.FutureExpireDate >= DateTime.Now.Date)
-                    PairStore.AddDef(pd);
-
-            SpreadCalculator.Instance.SetPairs(pairs);
+            LoadPairs();
 
             CheckAndLoadSpanFile();
-
-            clientTCPService.OnClientMessageReceived += ClientTCPService_OnClientMessageReceived;
-            clientTCPService.LocalPort = int.TryParse(config["connections:LegacyTcpPort"], out var tcpPort) ? tcpPort : 2727;
-            _ = clientTCPService.StartAsync(local_ip);
 
             var acc_defs = SpreadDB.Instance.GetAccounts();
             foreach (var def in acc_defs)
@@ -109,10 +89,9 @@ namespace SpreadGW
             }
             CheckOfflineMessages();
 
-            ds_client = new DSClient(config["connections:EngineSocket"] ?? "/tmp/my_gateway_socket");
             ds_client.OnMarketData += OnMarketDataUpdate;
             ds_client.OnTicketChanged += Pipesrv_OnTicketChange;
-            ds_client.OnMarketTime += Pipesrv_OnMarketTime;
+            ds_client.OnMarketTime += (_, e) => web.MarketTime(e.Second);
             ds_client.OnExchangeOrder += Pipesrv_OnExchangeOrderUpdate;
             ds_client.OnExchangeExecution += Pipesrv_OnExecution;
             ds_client.OnJobChanged += Pipesrv_OnJobChanged;
@@ -124,10 +103,11 @@ namespace SpreadGW
 
             BulletinManager.DownloadPrevCloseBulletins();
 
-            if (!string.IsNullOrEmpty(AppSettings.MBridgeIP))
+            var mbridgeKey = config["connections:MBridgeDeviceKey"];
+            if (!string.IsNullOrEmpty(AppSettings.MBridgeIP) && !string.IsNullOrEmpty(mbridgeKey))
             {
                 AppLogger.Instance.Log("INFO", $"Connecting to MBridge at {AppSettings.MBridgeIP}:{AppSettings.MBridgePort}...");
-                mBridgeClient = new MBridgeClient(AppSettings.MBridgeIP, AppSettings.MBridgePort, "929419402384029502938402938425SFSFDGG£x", true);
+                mBridgeClient = new MBridgeClient(AppSettings.MBridgeIP, AppSettings.MBridgePort, mbridgeKey, true);
                 mBridgeClient.Handlers["NT"] = HandleMobile_NewTicket;
                 mBridgeClient.Handlers["UT"] = HandleMobile_TicketUpdate;
                 mBridgeClient.Handlers["CT"] = HandleMobile_TicketCancel;
@@ -138,7 +118,25 @@ namespace SpreadGW
                 mBridgeClient.Authenticated += onBridgeClient_Authenticated;
                 _ = mBridgeClient.ConnectAsync();
             }
+            else if (!string.IsNullOrEmpty(AppSettings.MBridgeIP))
+            {
+                AppLogger.Instance.Log("WARNING", "MBridge devre dışı: connections:MBridgeDeviceKey tanımlı değil.");
+            }
         }
+
+        private void LoadPairs()
+        {
+            var pairs = SpreadDB.Instance.GetPairList();
+            PairStore.Clear();
+            foreach (var pd in pairs)
+                if (pd.FutureExpireDate >= DateTime.Now.Date)
+                    PairStore.AddDef(pd);
+            SpreadCalculator.Instance.SetPairs(pairs);
+        }
+
+        // =====================================================================
+        //  Mobil köprü (MBridge) komutları
+        // =====================================================================
 
         private async Task HandleMobile_SubscribeBookPrice(JsonElement element)
         {
@@ -166,160 +164,47 @@ namespace SpreadGW
         private async Task HandleMobile_CancelManualOrder(JsonElement element)
         {
             MCCancelOrder req = JsonConvert.DeserializeObject<MCCancelOrder>(element.GetRawText());
-            Process_Mobile_CancelManualOrder(req);
+            if (req == null) return;
+            await _engine.CancelOrderAsync(req.account_id, req.order_token, req.channel);
         }
-        private async Task Process_Mobile_CancelManualOrder(MCCancelOrder? req)
-        {
-            flat_builder.Clear();
 
-            var cancel_manual_ord_offset = CancelBistOrder.CreateCancelBistOrder(
-                flat_builder,
-                req.account_id,
-                flat_builder.CreateString(req.order_token),
-                flat_builder.CreateString(req.channel)
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.CancelBistOrder);
-            Envelope.AddContent(flat_builder, cancel_manual_ord_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending cancel manual order: {ex.Message}");
-                // Handle the error, e.g., log it or notify the user
-            }
-        }
         private async Task HandleMobile_UpdateManualOrder(JsonElement element)
         {
             MCUpdateOrder req = JsonConvert.DeserializeObject<MCUpdateOrder>(element.GetRawText());
-            Process_Mobile_UpdateManualOrder(req);
-        }
-
-        private async Task Process_Mobile_UpdateManualOrder(MCUpdateOrder? req)
-        {
             if (req == null || string.IsNullOrEmpty(req.order_token))
                 return;
-
-            flat_builder.Clear();
-
-            var replace_order_off = ReplaceBistOrder.CreateReplaceBistOrder(
-                flat_builder,
-                req.account_id,
-                flat_builder.CreateString(req.order_token),
-                req.orderbook_id,
-                flat_builder.CreateString(req.channel ?? ""),
-                flat_builder.CreateString(req.side ?? ""),
-                (long)Math.Round(req.price),
-                req.quantity
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.ReplaceBistOrder);
-            Envelope.AddContent(flat_builder, replace_order_off.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending mobile replace order: {ex.Message}");
-            }
+            await _engine.ReplaceOrderAsync(req.account_id, req.order_token, req.orderbook_id, req.channel ?? "",
+                req.side ?? "", (long)Math.Round(req.price), req.quantity);
         }
 
         private async Task HandleMobile_ManualOrder(JsonElement element)
         {
             MCManualOrder req = JsonConvert.DeserializeObject<MCManualOrder>(element.GetRawText());
-            Process_Mobile_ManualOrder(req);
-        }
-
-        private async Task Process_Mobile_ManualOrder(MCManualOrder? req)
-        {
-            flat_builder.Clear();
-
-            var manual_ord_offset = ManualOrder.CreateManualOrder(
-                flat_builder,
-                req.account_id,
-                flat_builder.CreateString(req.user_name),
-                flat_builder.CreateString("X"),
-                flat_builder.CreateString(req.side),
-                req.orderbook_id,
-              0,
-                req.price,
-                req.quantity,
-                req.timeInForce,
-                flat_builder.CreateString("")
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.ManualOrder);
-            Envelope.AddContent(flat_builder, manual_ord_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending manual order: {ex.Message}");
-                // Handle the error, e.g., log it or notify the user
-            }
+            if (req == null) return;
+            await _engine.ManualOrderAsync(req.account_id, req.user_name, "X", req.side, req.orderbook_id, 0,
+                req.price, req.quantity, req.timeInForce, "");
         }
 
         private async Task HandleMobile_TicketCancel(JsonElement element)
         {
             MCCancelTicket req = JsonConvert.DeserializeObject<MCCancelTicket>(element.GetRawText());
-            ProcessCancelTicket(req.ticket_id);
+            if (req == null) return;
+            await _engine.CancelTicketAsync(req.ticket_id);
         }
 
         private async Task HandleMobile_TicketUpdate(JsonElement element)
         {
             MCUpdateTicket req = JsonConvert.DeserializeObject<MCUpdateTicket>(element.GetRawText());
-            Console.WriteLine(element.GetRawText());
+            if (req == null) return;
+            await _engine.ReplaceTicketAsync(req.ticket_id, req.account_id, req.px);
+        }
 
-            flat_builder.Clear();
-
-            var replace_ticket_offset = ReplaceTicket.CreateReplaceTicket(
-                flat_builder,
-                req.ticket_id,
-                req.account_id,
-                req.px
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.ReplaceTicket);
-            Envelope.AddContent(flat_builder, replace_ticket_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending replace ticket: {ex.Message}");
-                // Handle the error, e.g., log it or notify the user
-            }
-
+        private async Task HandleMobile_NewTicket(JsonElement data)
+        {
+            MCNewTicket mticket = JsonConvert.DeserializeObject<MCNewTicket>(data.GetRawText());
+            if (mticket == null) return;
+            await SubmitTicketAsync(mticket.account_id, mticket.pair_id, mticket.side, mticket.qty, mticket.px,
+                execType: 1, execParams: "", owner: mticket.owner);
         }
 
         private async void onBridgeClient_Authenticated(object? sender, EventArgs e)
@@ -358,27 +243,9 @@ namespace SpreadGW
             }
         }
 
-        private async Task HandleMobile_NewTicket(JsonElement data)
-        {
-            MCNewTicket mticket = JsonConvert.DeserializeObject<MCNewTicket>(data.GetRawText());
-
-            if (mticket != null)
-            {
-                var cp_ticket = new CPTicketUpdate()
-                {
-                    PairID = mticket.pair_id,
-                    Side = mticket.side,
-                    Quantity = mticket.qty,
-                    Spread = mticket.px,
-                    AccountID = mticket.account_id,
-                    ExecType = 1,
-                    ExecParams = "",
-                    TicketID = 0,
-                    Owner = mticket.owner
-                };
-                ProcessUpdateTicket(cp_ticket);
-            }
-        }
+        // =====================================================================
+        //  Engine olayları
+        // =====================================================================
 
         private void Pipesrv_OnJobChanged(object? sender, Job e)
         {
@@ -393,7 +260,7 @@ namespace SpreadGW
                 Parameters = e.Parameters,
                 Report = e.Report
             };
-            clientTCPService.SendData(job, OutPacketType.BotJob);
+            web.JobUpdated(job);
             SpreadDB.Instance.UpdateJob(job);
         }
 
@@ -412,7 +279,6 @@ namespace SpreadGW
                 }
                 catch
                 {
-
                 }
             }
             Console.WriteLine("SPAN data loaded.");
@@ -420,47 +286,47 @@ namespace SpreadGW
 
         private void Pipesrv_OnStopOrderChanged(object? sender, StopOrderUpdate e)
         {
-            TCPStopOrderUpdate so = new TCPStopOrderUpdate()
+            var so = new StopOrderInfo
             {
-                stop_order_id = e.StopOrderID,
-                orderbook_id = e.OrderbookID,
-                side = e.Side,
-                qty = e.Qty,
-                rule_type = e.RuleType,
-                rule_value = (decimal)e.RuleValue,
-                status = e.Status,
-                account_id = e.AccountID
+                StopOrderId = e.StopOrderID,
+                OrderbookId = e.OrderbookID,
+                Side = e.Side,
+                Qty = e.Qty,
+                RuleType = e.RuleType,
+                RuleValue = (decimal)e.RuleValue,
+                Status = e.Status,
+                AccountId = e.AccountID
             };
             SpreadDB.Instance.SaveStopOrder(so);
-            clientTCPService.SendData(so, OutPacketType.StopOrderUpdate);
+            web.StopOrderUpdated(so);
         }
+
+        private decimal PriceMultiplier(long orderbookId) =>
+            SymbolStore.Instance.GetSymbolByOrderBookID(orderbookId)?.PriceMultiplier ?? 0m;
 
         private void OnLadderSnapshotReceived(object? sender, spreadgw.LadderSnapshot snap)
         {
             _ladderCache.ApplySnapshot(snap);
-            if (!_ladderCache.TryGetBook(snap.OrderbookId, out var book)) return;
-            var bytes = SpreadGW.ClientService.LadderCache.SerializeSnapshot(book, _ladderBuilder);
-            clientTCPService.SendData(bytes, OutPacketType.LadderSnapshot);
+            if (_ladderCache.TryGetBook(snap.OrderbookId, out var book))
+                web.LadderSnapshot(LadderSnapshotDto.From(book, PriceMultiplier(snap.OrderbookId)));
         }
 
         private void OnLadderDeltaReceived(object? sender, spreadgw.LadderDelta delta)
         {
             _ladderCache.ApplyDelta(delta);
-            var bytes = SpreadGW.ClientService.LadderCache.SerializeDelta(delta, _ladderBuilder);
-            clientTCPService.SendData(bytes, OutPacketType.LadderDelta);
-        }
-
-        private void Pipesrv_OnMarketTime(object? sender, MarketTime e)
-        {
-            MarketTimePacket packet = new MarketTimePacket() { Ticks = e.Second };
-            clientTCPService.SendData(packet, OutPacketType.MarketTime);
+            var mult = PriceMultiplier(delta.OrderbookId);
+            decimal P(long raw) => mult == 0 ? raw : raw / mult;
+            for (int i = 0; i < delta.LevelsLength; i++)
+            {
+                var lv = delta.Levels(i)!.Value;
+                web.LadderLevel(delta.OrderbookId, P(delta.Vwap), lv.Side, new LadderLevelDto(P(lv.Price), lv.Qty, lv.Count));
+            }
         }
 
         private void Pipesrv_OnExecution(object? sender, Exch_execution e)
         {
             lock (syncExec)
             {
-                //           Console.WriteLine($"Execution: {e.MatchID}, Market:{e.Market} * Symbol: {e.Symbol}, Price: {e.Price}, Qty: {e.Quantity}, Side: {e.Side}");
                 var symDef = SymbolStore.Instance.GetSymbolByOrderBookID(e.OrderBookID);
                 if (symDef == null)
                 {
@@ -505,12 +371,11 @@ namespace SpreadGW
                     // engine tarafinda hesaplanip bist_order icinde AvgPrice olarak geliyor.
                     if (AccountManager.Instance.TryGetAccount(execution.AccountID, out var account))
                     {
-
                         account.Positions.AddTrade(execution);
                         var ppos = account.Positions.GetPairPosition(execution.PairID);
 
                         account.Positions.CalcPairAvgSpread(ppos);
-                        clientTCPService.SendData(ppos, OutPacketType.PairPosition);
+                        web.PairPositionUpdated(ppos);
                     }
                 }
                 finally
@@ -524,10 +389,7 @@ namespace SpreadGW
         {
             var symDef = SymbolStore.Instance.GetSymbolByOrderBookID(e.OrderBookID);
             if (symDef == null)
-            {
-                //  Console.WriteLine($"[ERROR] Order book ID {e.OrderBookID} /  {e.Symbol} not found in symbol store.");
                 return;
-            }
 
             BIST_Order order = new BIST_Order()
             {
@@ -566,14 +428,13 @@ namespace SpreadGW
                 _ = mBridgeClient.SendOrderUpdate(order);
 
             SpreadDB.Instance.SaveOrder(order);
-            clientTCPService.SendData(order, OutPacketType.BISTOrderUpdate);
+            web.OrderUpdated(order);
         }
 
         private void OnMarketDataUpdate(object? sender, MarketData e)
         {
             try
             {
-                //    Console.WriteLine(e.Symbol, e.OrderbookId);
                 var sym = SymbolStore.Instance.UpdatePrice(e);
 
                 if (sym != null)
@@ -591,16 +452,12 @@ namespace SpreadGW
 
                     SpreadCalculator.Instance.Calculate(e.OrderbookId);
                 }
-                //   else Console.WriteLine("sym is null");
             }
             catch (Exception ex)
             {
-                AppLogger.Instance.Log("ERROR", "OnMarketDataUpdate exception");
+                AppLogger.Instance.Log("ERROR", "OnMarketDataUpdate exception: " + ex.Message);
             }
         }
-
-
-
 
         private void Pipesrv_OnTicketChange(object? sender, TicketChanged ticket)
         {
@@ -619,9 +476,8 @@ namespace SpreadGW
                     existingTicket.Owner = ticket.Owner;
                     existingTicket.Status = ticket.Status;
                     existingTicket.Reason = ticket.Reason;
-                    // existingTicket.TimeStamp = DateTime.UnixEpoch.AddMicroseconds(ticket.TimeStamp);
                     SpreadDB.Instance.SaveTicket(existingTicket);
-                    clientTCPService.SendData(existingTicket, OutPacketType.UpdateTicket);
+                    web.TicketUpdated(existingTicket);
                     if (mBridgeClient != null)
                         mBridgeClient.SendTicketUpdate(existingTicket);
                 }
@@ -681,10 +537,7 @@ namespace SpreadGW
 
         private void Calculator_OnSpreadCalculated(object? sender, SpreadPair pair)
         {
-            var pair_struct = pair.ToStruct();
-            var data = StructHelper.ToArray(pair_struct);
-            clientTCPService?.SendData(data, OutPacketType.PairData);
-            SpreadGW.Web.WebBridge.Instance?.PublishPair(pair);
+            web.PublishPair(pair);
             if (mBridgeClient != null)
                 mBridgeClient.SendMarketData(pair);
             if (pair.SpotAsk != 0 && pair.SpotBid != 0 && pair.FutureAsk != 0 && pair.FutureBid != 0)
@@ -703,12 +556,7 @@ namespace SpreadGW
             {
                 AppGlobal.TradeReceiveFlag = false;
                 foreach (var acc in AccountManager.Instance.GetAllAccounts())
-                {
                     SendMarginInfo(acc);
-                    //SendOpenPosSum(acc);
-                    //SendViopPositions(acc);
-                    //SendSpotPositions(acc);
-                }
 
                 cntMarginSent = 30;
             }
@@ -717,7 +565,6 @@ namespace SpreadGW
             {
                 try
                 {
-
                     foreach (var acc in AccountManager.Instance.GetAllAccounts())
                     {
                         SendOpenPosSum(acc);
@@ -727,11 +574,11 @@ namespace SpreadGW
                 catch (Exception ex)
                 {
                     AppLogger.Instance.Log("ERROR", "Error On Sending Open Position Summary: " + ex.Message);
-                    Console.WriteLine("Error On Sending Open Position Summary: " + ex.Message);
                 }
                 cntPosSent = 3;
             }
 
+            // Günlük kapanış: bültenleri indir ve süreci sonlandır (systemd Restart=always ile yeniden başlar).
             if (DateTime.Now.Hour == 22 && DateTime.Now.Minute == 0)
             {
                 BulletinManager.DownloadTodayBulletins();
@@ -742,14 +589,10 @@ namespace SpreadGW
 
         private void SendOpenPosSum(Account acc)
         {
-            // Dikkat: GetSymbolPositionSummaryDiff() dahili durum guncelliyor.
-            // Ikinci kez cagirmak masaustu client'in verisini calar, bu yuzden
-            // ayni listeyi her iki hedefe de gonderiyoruz.
+            // Dikkat: GetSymbolPositionSummaryDiff() dahili durum guncelliyor;
+            // ayni listeyi hem web'e hem mobile gonderiyoruz.
             var lst = acc.Positions.GetSymbolPositionSummaryDiff();
-            foreach (var item in lst)
-            {
-                clientTCPService.SendData(item, OutPacketType.SymPosSum);
-            }
+            web.SymbolPositionsChanged(acc.AccountID, lst);
 
             if (mBridgeClient != null)
                 _ = mBridgeClient.SendSymbolPositions(acc.AccountID, BuildSymbolPositionRows(lst));
@@ -808,776 +651,6 @@ namespace SpreadGW
             _ = mBridgeClient.SendPairPositions(acc.AccountID, BuildPairPositionRows(lst));
         }
 
-        private async void ClientTCPService_OnClientMessageReceived(object? sender, ClientMsgReceivedEventArgs e)
-        {
-            if (e.PacketType == InPacketType.UpdateTicket)
-            {
-                ProcessUpdateTicket((CPTicketUpdate)e.Packet);
-            }
-            else if (e.PacketType == InPacketType.CancelTicket)
-            {
-                ProcessCancelTicket(((CPCancelTicket)e.Packet).TicketID);
-            }
-            else if (e.PacketType == InPacketType.ReplaceTicket)
-            {
-                ProcessReplaceTicket((CPReplaceTicket)e.Packet);
-            }
-            else if (e.PacketType == InPacketType.CancelBistOrder)
-            {
-                ProcessCancelBISTOrder((CPCancelBistOrder)e.Packet);
-                //await pipesrv.SendMessagesAsync(strData);
-            }
-            else if (e.PacketType == InPacketType.ManualOrder)
-            {
-                ProcessManualOrder((CPManualOrder)e.Packet);
-
-            }
-            else if (e.PacketType == InPacketType.ReplaceBistOrder)
-            {
-                ProcessReplaceBISTOrder((CPReplaceOrder)e.Packet);
-            }
-            else if (e.PacketType == InPacketType.StopOrder)
-            {
-                ProcessStopOrder((TCPStopOrderUpdate)e.Packet);
-            }
-            else if (e.PacketType == InPacketType.EmergencyStop)
-            {
-                CPEmergencyStop emgstop = e.Packet as CPEmergencyStop;
-                Console.WriteLine($"{DateTime.Now:HH:mm:ss}  -  ACIL DURDURMA!!! User: {emgstop.user}");
-                KillSpreadEngine();
-            }
-            /*else if (e.PacketType == InPacketType.SMS_OTP)
-            {
-                CPSmsOTP otp = e.Packet as CPSmsOTP;
-                Console.WriteLine($"{DateTime.Now:HH:mm:ss}  -  Otp Girildi: {otp.OTP}");
-                SMS_OTP = otp.OTP;
-                spot_web.OTPLogin(SMS_OTP);
-            }*/
-            else if (e.PacketType == InPacketType.GenericReq)
-            {
-                CPGenericReq req = e.Packet as CPGenericReq;
-                if (req != null)
-                {
-                    if (req.Req == "geneks_login")
-                    {
-                        try
-                        {
-                            int account_id = int.Parse(req.Parameters);
-                            if (AccountManager.Instance.TryGetAccount(account_id, out var account))
-                            {
-                                account.StartSpotWeb();
-                            }
-                        }
-                        catch (Exception ex) { }
-                    }
-                    else if (req.Req == "reload_pairs")
-                    {
-                        try
-                        {
-                            var pairs = SpreadDB.Instance.GetPairList();
-
-                            PairStore.Clear();
-                            foreach (var pd in pairs)
-                                if (pd.FutureExpireDate >= DateTime.Now.Date)
-                                    PairStore.AddDef(pd);
-
-                            SpreadCalculator.Instance.SetPairs(pairs);
-                        }
-                        catch (Exception ex) { }
-                        SendGenericMsgToEngine("reload_pairs", "");
-                    }
-
-                }
-            }
-            else if (e.PacketType == InPacketType.ManualExecution)
-            {
-                CPAddManualExecution mexec = e.Packet as CPAddManualExecution;
-                var sym = SymbolStore.Instance.GetSymbolByCode(mexec.Symbol);
-                if (sym != null)
-                {
-                    if (mexec != null)
-                    {
-                        BIST_Execution bexec = new BIST_Execution()
-                        {
-                            Market = mexec.Market,
-                            MatchID = "MAN_" + mexec.ExecTime.ToString("yyyyMMddHHmmss"),
-                            OrderID = 0,
-                            OrderToken = "",
-                            OrderBookID = sym.OrderBookID,
-                            Symbol = mexec.Symbol,
-                            Price = mexec.Price,
-                            Qty = mexec.Qty,
-                            Side = mexec.Side,
-                            TicketID = 0,
-                            TimeStamp = mexec.ExecTime,
-                        };
-                    }
-                }
-            }
-            else if (e.PacketType == InPacketType.AccountWebList)
-            {
-                CPAccountWebList accountWebList = e.Packet as CPAccountWebList;
-                if (accountWebList != null)
-                {
-                    ProcessAccountWebList(accountWebList);
-                }
-            }
-            else if (e.PacketType == InPacketType.JobUpdate)
-            {
-                CPJobUpdate jobUpdate = e.Packet as CPJobUpdate;
-                if (jobUpdate != null)
-                {
-                    ProcessJobUpdate(jobUpdate);
-                }
-            }
-            else if (e.PacketType == InPacketType.CancelStopOrder)
-            {
-                CPCancelStopOrder cancelStopOrder = e.Packet as CPCancelStopOrder;
-                Console.WriteLine($"{DateTime.Now:HH:mm:ss}  -  Processing Cancel Stop Order: StopOrderID={cancelStopOrder.stop_order_id}");
-                if (cancelStopOrder != null)
-                {
-                    ProcessCancelStopOrder(cancelStopOrder);
-                }
-            }
-            else if (e.PacketType == InPacketType.LadderSubscribe)
-            {
-                try
-                {
-
-                    var req = (CPLadderSubscribe)e.Packet;
-                    if (_ladderCache.TryGetBook(req.OrderbookId, out var book))
-                    {
-                        var bytes = SpreadGW.ClientService.LadderCache.SerializeSnapshot(book, _ladderBuilder);
-                        clientTCPService.SendData(bytes, OutPacketType.LadderSnapshot);
-                    }
-                    else if (!_ladderCache.IsSubscribed(req.OrderbookId))
-                    {
-                        _ladderCache.MarkSubscribed(req.OrderbookId);
-                        _ = ds_client.SendLadderSubscribeAsync(req.OrderbookId);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine(ex);
-                }
-            }
-            else if (e.PacketType == InPacketType.UpdatePositions)
-            {
-                CPUpdatePositions updatePositions = e.Packet as CPUpdatePositions;
-                if (updatePositions != null)
-                {
-                    if (AccountManager.Instance.TryGetAccount(updatePositions.AccountID, out var account))
-                    {
-                        account.Positions.Init(updatePositions.AccountID);
-                      //  var all_positions = account.Positions.GetAllPairPositions();
-                      //  clientTCPService.SendData(all_positions, OutPacketType.PairPositionList);
-                    }
-                    SPGenericMsg msg = new SPGenericMsg("reload_positions");
-                    clientTCPService.SendData(msg, OutPacketType.GenericMsg);
-                }
-            }
-            else if (e.PacketType == InPacketType.AutoUpdateSymOpenPos)
-            {
-                CPAutoUpdateSymOpenPos autoUpdate = e.Packet as CPAutoUpdateSymOpenPos;
-                if (autoUpdate != null)
-                {
-                    if (AccountManager.Instance.TryGetAccount(autoUpdate.AccountID, out var account))
-                    {
-                        account.Positions.RebuildSymbolOpenPositionsFromReport(account.AccountName, account.spot_web, account.viop_web);
-                    }
-                    SPGenericMsg msg = new SPGenericMsg("reload_positions");
-                    clientTCPService.SendData(msg, OutPacketType.GenericMsg);
-                }
-            }
-            else Console.WriteLine($"{DateTime.Now:HH:mm:ss}  -  Unknown Packet Type: {e.PacketType}");
-        }
-
-        private void SendGenericMsgToEngine(string msg, string parameters)
-        {
-            flat_builder.Clear();
-
-            var generic_msg_offset = GenericMsg.CreateGenericMsg(
-                flat_builder,
-                flat_builder.CreateString(msg),
-                flat_builder.CreateString(parameters)
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-            Envelope.AddContentType(flat_builder, MessageContent.GenericMsg);
-            Envelope.AddContent(flat_builder, generic_msg_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                _ = ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending generic message: {ex.Message}");
-            }
-        }
-        private void ProcessCancelStopOrder(CPCancelStopOrder packet)
-        {
-            AppLogger.Instance.Log("INFO", $"Processing Cancel Stop Order: StopOrderID={packet.stop_order_id}");
-
-            flat_builder.Clear();
-
-            var cancel_stop_order_off = CancelStopOrder.CreateCancelStopOrder(
-                flat_builder,
-                packet.stop_order_id
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-            Envelope.AddContentType(flat_builder, MessageContent.CancelStopOrder);
-            Envelope.AddContent(flat_builder, cancel_stop_order_off.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                _ = ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending cancel stop order: {ex.Message}");
-            }
-        }
-
-        private void ProcessCancelBISTOrder(CPCancelBistOrder packet)
-        {
-            if (string.IsNullOrEmpty(packet.Channel))
-            {
-                Console.WriteLine("[ERROR] Channel is null or empty in CancelBistOrder packet.");
-            }
-            flat_builder.Clear();
-
-            var cancel_order_off = CancelBistOrder.CreateCancelBistOrder(
-                flat_builder,
-                packet.AccountID,
-                flat_builder.CreateString(packet.OrderToken),
-                flat_builder.CreateString(packet.Channel)
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-            Envelope.AddContentType(flat_builder, MessageContent.CancelBistOrder);
-            Envelope.AddContent(flat_builder, cancel_order_off.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                _ = ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending cancel order: {ex.Message}");
-            }
-        }
-
-        private void ProcessJobUpdate(CPJobUpdate jobUpdate)
-        {
-
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss}  -  Job Received for Account: {jobUpdate.AccountID}, Type: {jobUpdate.JobType}, Status: {jobUpdate.Status}");
-            flat_builder.Clear();
-            var job_id = jobUpdate.JobID;
-
-            if (job_id == 0)
-            {
-                job_id = TicketIDGenerator.NewID();
-            }
-
-            var job_offset = spreadgw.Job.CreateJob(
-                flat_builder,
-                job_id,
-                flat_builder.CreateString(jobUpdate.JobType),
-                jobUpdate.AccountID,
-                flat_builder.CreateString(jobUpdate.Owner),
-                flat_builder.CreateString(jobUpdate.JobName),
-                 flat_builder.CreateString(jobUpdate.Status),
-                flat_builder.CreateString(jobUpdate.Parameters)
-
-            );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.Job);
-            Envelope.AddContent(flat_builder, job_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                _ = ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending job update: {ex.Message}");
-            }
-
-        }
-
-        private void ProcessAccountWebList(CPAccountWebList accountWebList)
-        {
-
-            if (AccountManager.Instance.TryGetAccount(accountWebList.AccountID, out var account))
-            {
-
-                if (accountWebList.list_type == 1) // viop positions
-                {
-                    try
-                    {
-                        account.viop_web.GetPositions();
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Instance.Log("ERROR", $"Error getting VIOP positions: {ex.Message}");
-                        return;
-                    }
-                    var vpositions = account.viop_web.GetPositions();
-                    foreach (var p in vpositions)
-                    {
-                        BackOfficePosition bop = new BackOfficePosition
-                        {
-                            AccountID = account.AccountID,
-                            Market = "V",
-                            Symbol = p.Symbol,
-                            StartOfNet = p.StartOfDayLong - p.StartOfDayShort,
-                            NetPosition = p.NetPosition,
-                            StartOfList = p.StartOfList
-                        };
-                        clientTCPService.SendData(bop, OutPacketType.AWL_Position);
-                    }
-                    try
-                    {
-                        account.viop_web.GetPositions();
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Instance.Log("ERROR", $"Error getting VIOP positions: {ex.Message}");
-                        return;
-                    }
-                    var spositions = account.spot_web.GetPortfolio();
-                    bool isFirst = true;
-                    foreach (var p in spositions)
-                    {
-                        BackOfficePosition bop = new BackOfficePosition
-                        {
-                            AccountID = account.AccountID,
-                            Market = "S",
-                            Symbol = p.Symbol,
-                            StartOfNet = 0,
-                            NetPosition = p.Qty,
-                            StartOfList = isFirst
-                        };
-                        clientTCPService.SendData(bop, OutPacketType.AWL_Position);
-                        isFirst = false;
-                    }
-                }
-                /*  else if (accountWebList.list_type == 1) // viop
-                  {
-                      var margin = account.viop_web.GetMargin();
-                      clientTCPService.SendData(margin, OutPacketType.MarginInfo);
-                  }
-                  else if (accountWebList.list_type == 2) // positions
-                  {
-                      var positions = account.Positions.GetAllPositions();
-                      clientTCPService.SendData(positions, OutPacketType.Positions);
-                  }
-                  else if (accountWebList.list_type == 3) // tickets
-                  {
-                      var tickets = account.Tickets.GetAllTickets();
-                      clientTCPService.SendData(tickets, OutPacketType.Tickets);
-                  }
-                  else if (accountWebList.list_type == 4) // orders
-                  {
-                      var orders = SpreadDB.Instance.GetOrdersByAccount(account.AccountID);
-                      clientTCPService.SendData(orders, OutPacketType.BISTOrderUpdate);
-                  }*/
-            }
-        }
-
-        private async void ProcessStopOrder(TCPStopOrderUpdate stop_order)
-        {
-            flat_builder.Clear();
-            long stop_order_id = stop_order.stop_order_id;
-            if (stop_order_id == -1)
-            {
-                stop_order_id = TicketIDGenerator.NewStopOrderID();
-            }
-
-            var stop_order_offset = StopOrderUpdate.CreateStopOrderUpdate(flat_builder,
-             stop_order_id,
-            stop_order.orderbook_id,
-            flat_builder.CreateString(stop_order.side),
-            stop_order.qty,
-            stop_order.rule_type,
-            (double)stop_order.rule_value,
-            stop_order.status,
-            stop_order.account_id);
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.StopOrderUpdate);
-            Envelope.AddContent(flat_builder, stop_order_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending stop order: {ex.Message}");
-            }
-        }
-
-        private async void ProcessReplaceBISTOrder(CPReplaceOrder packet)
-        {
-            flat_builder.Clear();
-            var replace_order_off = ReplaceBistOrder.CreateReplaceBistOrder(
-                    flat_builder,
-                    packet.AccountID,
-                    flat_builder.CreateString(packet.OrderToken),
-                    packet.OrderBookID,
-                    flat_builder.CreateString(packet.Channel),
-                    flat_builder.CreateString(packet.Side),
-                    packet.Price,
-                    packet.Qty
-            );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.ReplaceBistOrder);
-            Envelope.AddContent(flat_builder, replace_order_off.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending replace order: {ex.Message}");
-            }
-        }
-
-        private async void ProcessReplaceTicket(CPReplaceTicket packet)
-        {
-            flat_builder.Clear();
-
-            var replace_ticket_offset = ReplaceTicket.CreateReplaceTicket(
-                flat_builder,
-                packet.TicketID,
-                packet.AccountID,
-                packet.Spread
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.ReplaceTicket);
-            Envelope.AddContent(flat_builder, replace_ticket_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending replace ticket: {ex.Message}");
-                // Handle the error, e.g., log it or notify the user
-            }
-        }
-
-        private async void ProcessCancelTicket(long ticket_id)
-        {
-            flat_builder.Clear();
-
-            var cancel_ticket_offset = CancelTicket.CreateCancelTicket(
-                flat_builder,
-                ticket_id
-            );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.CancelTicket);
-            Envelope.AddContent(flat_builder, cancel_ticket_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending cancel ticket: {ex.Message}");
-            }
-        }
-
-        private async void ProcessUpdateTicket(CPTicketUpdate req)
-        {
-            BaseTicket ticket = new BaseTicket
-            {
-                TicketID = TicketIDGenerator.NewID(),
-                AccountID = req.AccountID,
-                PairID = req.PairID,
-                Ticker = req.Ticker,
-                Quantity = req.Quantity,
-                CumQty = 0,
-                LeavesQty = req.Quantity,
-                Spread = req.Spread,
-                AvgSpread = 0,
-                Side = req.Side,
-                ExecType = (ExecutionType)req.ExecType,
-                Owner = req.Owner,
-                Status = "Pending",
-                ExecParams = req.ExecParams,
-                TimeStamp = DateTime.Now,
-            };
-
-            //  ticket.PairCode = calculator.GetPairCode(ticket.Ticker, (MonthType)ticket.MonthSelection);
-            if (AccountManager.Instance.TryGetAccount(ticket.AccountID, out var account))
-            {
-                var pair_def = PairStore.GetPairDef(ticket.PairID);
-                if (pair_def == null)
-                {
-                    ticket.LeavesQty = 0;
-                    ticket.Status = "Rejected";
-                    ticket.Reason = "Undefined Pair";
-                    clientTCPService.SendData(ticket, OutPacketType.UpdateTicket);
-                    account.Tickets.UpdateTicket(ticket);
-                    SpreadDB.Instance.SaveTicket(ticket);
-                    if (mBridgeClient != null)
-                        mBridgeClient.SendTicketUpdate(ticket);
-                    return;
-                }
-
-                ticket.Ticker = $"{pair_def.SpotSymbol} {pair_def.FutureExpireDate.Month:00}";
-
-                if (CheckPairPosition(ticket) || pair_def.PairType == 1/*FRA*/)
-                {
-                    /*
-                                     req.TicketID = ticket.TicketID;              
-                                     PipePacket packet = new PipePacket();
-                                     packet.PType = (byte)PipeOutPacketType.NewTicket;
-                                     packet.Data = req;
-                                     var strData = JsonConvert.SerializeObject(packet);
-                 */
-                    flat_builder.Clear();
-
-                    var ticket_update_offset = NewTicket.CreateNewTicket(
-                        flat_builder,
-                        ticket.TicketID,
-                        ticket.AccountID,
-                        ticket.PairID,
-                        flat_builder.CreateString(ticket.Ticker),
-                        flat_builder.CreateString(ticket.Side),
-                        ticket.Quantity,
-                        ticket.Spread,
-                        flat_builder.CreateString(ticket.Owner),
-                        (sbyte)ticket.ExecType,
-                        flat_builder.CreateString(ticket.ExecParams)
-                      );
-
-                    Envelope.StartEnvelope(flat_builder);
-
-                    Envelope.AddContentType(flat_builder, MessageContent.NewTicket);
-                    Envelope.AddContent(flat_builder, ticket_update_offset.Value);
-                    var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-                    flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-                    try
-                    {
-                        await ds_client.SendAsync(flat_builder.SizedByteArray());
-                    }
-                    catch
-                    {
-                        ticket.LeavesQty = 0;
-                        ticket.Status = "Rejected";
-                        ticket.Reason = "Spread Engine not running";
-                        clientTCPService.SendData(ticket, OutPacketType.UpdateTicket);
-                        account.Tickets.UpdateTicket(ticket);
-                    }
-                }
-            }
-            else
-            {
-                ticket.LeavesQty = 0;
-                ticket.Status = "Rejected";
-                ticket.Reason = "Account not found";
-            }
-            account.Tickets.UpdateTicket(ticket);
-            clientTCPService.SendData(ticket, OutPacketType.UpdateTicket);
-            SpreadDB.Instance.SaveTicket(ticket);
-            if (mBridgeClient != null)
-                mBridgeClient.SendTicketUpdate(ticket);
-        }
-
-        private async void ProcessManualOrder(CPManualOrder order)
-        {
-
-            /* var ok = await pipesrv.SendMessagesAsync(strData);
-             if (!ok)
-             {
-                 CPManualOrder cpmo = e.Packet as CPManualOrder;
-
-                 SPManualOrderResponse response = new SPManualOrderResponse
-                 {
-                     ToUser = cpmo.Username,
-                     ClientRef = cpmo.ClientRef,
-                     Sent = false,
-                     Description = "Spread Engine cevrimdisi!"
-                 };
-                 var tmp = JsonConvert.SerializeObject(response);
-                 clientTCPService.SendData(tmp, OutPacketType.ManualOrdResponse);
-             }*/
-
-            flat_builder.Clear();
-
-            var manual_ord_offset = ManualOrder.CreateManualOrder(
-                flat_builder,
-                order.AccountID,
-                flat_builder.CreateString(order.Username),
-                flat_builder.CreateString(order.Market),
-                flat_builder.CreateString(order.Side),
-                order.OrderbookID,
-                order.PairID,
-                order.Price,
-                order.Qty,
-                order.OffHours,
-                flat_builder.CreateString(order.OrderToken)
-              );
-
-            Envelope.StartEnvelope(flat_builder);
-
-            Envelope.AddContentType(flat_builder, MessageContent.ManualOrder);
-            Envelope.AddContent(flat_builder, manual_ord_offset.Value);
-            var envelopeOffset = Envelope.EndEnvelope(flat_builder);
-
-            flat_builder.Finish(envelopeOffset.Value); // root_type Envelope
-
-            try
-            {
-                await ds_client.SendAsync(flat_builder.SizedByteArray());
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Instance.Log("ERROR", $"Error sending manual order: {ex.Message}");
-                // Handle the error, e.g., log it or notify the user
-            }
-        }
-
-        private bool IsShortSellEnabled(BaseTicket ticket)
-        {
-            var exec_params = ticket.ExecParams.Split(';');
-            foreach (var p in exec_params)
-            {
-                var kv = p.Split(':');
-                if (kv.Length == 2 && kv[0] == "ss" && kv[1] == "1")
-                    return true;
-            }
-            return false;
-        }
-
-        private long GetContractSize(BaseTicket ticket)
-        {
-            var exec_params = ticket.ExecParams.Split(';');
-            foreach (var p in exec_params)
-            {
-                var kv = p.Split(':');
-                if (kv.Length == 2 && kv[0] == "cs")
-                    return long.Parse(kv[1]);
-            }
-            return 0;
-        }
-
-
-        private bool CheckPairPosition(BaseTicket ticket)
-        {
-            if (AccountManager.Instance.TryGetAccount(ticket.AccountID, out var account))
-            {
-                if (ticket.Side == "Buy")
-                {
-
-                    var position = account.Positions.GetPairPosition(ticket.PairID);
-
-                    //side = B ise bu viop al spot sat demek.. bekleyenleri ve yeni geleni topla mevcut poz. ile karşılaştır       
-                    var pair = PairStore.GetPairDef(ticket.PairID);
-                    if (pair == null)
-                    {
-                        ticket.LeavesQty = 0;
-                        ticket.Status = "Rejected";
-                        ticket.Reason = "Pair Not Found!";
-                        return false;
-                    }
-
-                    var fut_contr = SymbolStore.Instance.GetSymbolByOrderBookID(pair.FutureOBookID);
-                    if (fut_contr == null)
-                    {
-                        ticket.LeavesQty = 0;
-                        ticket.Status = "Rejected";
-                        ticket.Reason = "Future Symbol Not Found!";
-                        return false;
-                    }
-
-                    long contract_size = GetContractSize(ticket);
-                    if (contract_size == 0)
-                        contract_size = fut_contr.ContractSize;
-
-                    long working_spot = account.Tickets.GetWorkingQty(ticket.PairID);
-                    long tot_spot_need = (working_spot + ticket.Quantity) * contract_size;
-                    //Console.WriteLine($"Working Spot: {working_spot}, Pos Spot: {position.Spot_Quantity}, Total Spot Need: {tot_spot_need}");
-
-
-                    //önce spot long pozisyonları kapatmalı. short sell için izinli olsa bile.
-                    if (position.Spot_Quantity > 0 && IsShortSellEnabled(ticket))
-                    {
-                        ticket.LeavesQty = 0;
-                        ticket.Status = "Rejected";
-                        ticket.Reason = "You should close your long spot position first!";
-                        return false;
-                    }
-
-                    if (tot_spot_need > position.Spot_Quantity && !IsShortSellEnabled(ticket))
-                    {
-                        ticket.LeavesQty = 0;
-                        ticket.Status = "Rejected";
-                        ticket.Reason = "Not enough long spot position!";
-                        return false;
-                    }
-
-                    AppLogger.Instance.Log("INFO", $"Future_Quantity: {position.Future_Quantity}, ticket.LeavesQty: {ticket.LeavesQty}");
-
-                    /*  if (position.Future_Quantity + ticket.LeavesQty > 0)
-                      {
-                          ticket.LeavesQty = 0;
-                          ticket.Status = "Rejected";
-                          ticket.Reason = "Not enough short position";
-                          ticket.LeavesQty = 0;
-
-                          return false;
-                      }*/
-                }
-                return true;
-            }
-            else return false;
-        }
-
-
         private void SendMarginInfo(Account acc)
         {
             if (acc.spot_web == null) return;
@@ -1588,7 +661,6 @@ namespace SpreadGW
                     margin = acc.spot_web.GetMargin();
                 }
                 catch { }
-
 
             if (margin == null)
             {
@@ -1601,15 +673,13 @@ namespace SpreadGW
             margin.AccountName = acc.AccountName;
             margin.ChannelName = acc.spot_web.ChannelName;
             margin.AccountID = acc.AccountID;
-            //.WriteLine($"Spot Margin: {margin.AccountName}, T+0: {margin.Overall}, T+1: {margin.T1Cash}, T+2: {margin.T2Cash}, UpdateTime: {margin.UpdateTime}");
-            var strData = JsonConvert.SerializeObject(margin);
-            clientTCPService.SendData(strData, OutPacketType.MarginInfo);
+            web.MarginUpdated(margin);
             if (mBridgeClient != null)
                 mBridgeClient.SendMarginInfo(margin);
+
             MarginInfo margin_viop = null;
             if (acc.spot_web.Status == ChannelStatus.LoggedOn)
             {
-                //viop_web.SessionID = spot_web.SessionID;
                 try
                 {
                     acc.viop_web.SetSessionID(acc.spot_web.accDetail.SessionID);
@@ -1623,43 +693,301 @@ namespace SpreadGW
                 margin_viop = new MarginInfo();
                 margin_viop.APIConnected = false;
                 margin_viop.UpdateTime = DateTime.Now;
-
             }
             margin_viop.AccountID = acc.AccountID;
             margin_viop.AccountName = acc.AccountName;
             margin_viop.ChannelName = acc.viop_web.ChannelName;
-            //.WriteLine($"Viop Margin: {margin_viop.AccountName}, Viop Cash: {margin_viop.Cash}, UpdateTime: {margin_viop.UpdateTime}");
-
-            strData = JsonConvert.SerializeObject(margin_viop);
-            clientTCPService.SendData(strData, OutPacketType.MarginInfo);
+            web.MarginUpdated(margin_viop);
 
             if (mBridgeClient != null)
                 mBridgeClient.SendMarginInfo(margin_viop);
         }
 
-        private static void KillSpreadEngine()
+        // =====================================================================
+        //  Web komutları (TradingHub'dan; hesap yetkisi hub'da kontrol edilmiş olarak gelir)
+        // =====================================================================
+
+        public Task<CommandResult> NewTicketAsync(NewTicketCmd c, CommandUser u) =>
+            SubmitTicketAsync(c.AccountId, c.PairId, c.Side, c.Quantity, c.Spread, c.ExecType, c.ExecParams ?? "", u.UserName);
+
+        /// <summary>Yeni ticket: pozisyon kontrolü → engine. Sonuç her durumda kaydedilir ve yayınlanır.</summary>
+        private async Task<CommandResult> SubmitTicketAsync(long accountId, long pairId, string side, long quantity,
+            double spread, int execType, string execParams, string owner)
         {
-            /*  try
-              {
-                  Process[] processes = Process.GetProcessesByName("SpreadEngine");
-                  foreach (Process process in processes)
-                  {
-                      process.Kill();
-                      return;
-                  }
-              }
-              catch (Exception ex)
-              {
-                  Console.WriteLine($"ProcessKill hata oluştu: {ex.Message}");
-              }*/
+            if (side != "Buy" && side != "Sell") return CommandResult.Fail("Geçersiz yön (Buy/Sell).");
+            if (quantity <= 0) return CommandResult.Fail("Miktar sıfırdan büyük olmalı.");
+            if (!AccountManager.Instance.TryGetAccount(accountId, out var account))
+                return CommandResult.Fail("Hesap bulunamadı.");
+
+            BaseTicket ticket = new BaseTicket
+            {
+                TicketID = TicketIDGenerator.NewID(),
+                AccountID = accountId,
+                PairID = pairId,
+                Quantity = quantity,
+                CumQty = 0,
+                LeavesQty = quantity,
+                Spread = spread,
+                AvgSpread = 0,
+                Side = side,
+                ExecType = (ExecutionType)execType,
+                Owner = owner,
+                Status = "Pending",
+                ExecParams = execParams,
+                TimeStamp = DateTime.Now,
+            };
+
+            var pair_def = PairStore.GetPairDef(pairId);
+            if (pair_def == null)
+            {
+                Reject(ticket, "Undefined Pair");
+            }
+            else
+            {
+                ticket.Ticker = $"{pair_def.SpotSymbol} {pair_def.FutureExpireDate.Month:00}";
+
+                if (CheckPairPosition(ticket) || pair_def.PairType == 1 /*FRA*/)
+                {
+                    if (!await _engine.NewTicketAsync(ticket))
+                        Reject(ticket, "Spread Engine not running");
+                }
+                // CheckPairPosition false döndüyse ticket zaten Rejected ve gerekçesi dolu
+            }
+
+            account.Tickets.UpdateTicket(ticket);
+            SpreadDB.Instance.SaveTicket(ticket);
+            web.TicketUpdated(ticket);
+            if (mBridgeClient != null)
+                _ = mBridgeClient.SendTicketUpdate(ticket);
+
+            return ticket.Status == "Rejected"
+                ? new CommandResult(false, ticket.Reason, ticket.TicketID)
+                : CommandResult.Success(ticket.TicketID);
         }
 
-        internal void ProcUserCmd(string? cmd)
+        private static void Reject(BaseTicket t, string reason)
         {
-
-
+            t.LeavesQty = 0;
+            t.Status = "Rejected";
+            t.Reason = reason;
         }
 
+        public async Task<CommandResult> ReplaceTicketAsync(ReplaceTicketCmd c) =>
+            Result(await _engine.ReplaceTicketAsync(c.TicketId, c.AccountId, c.Spread));
 
+        public async Task<CommandResult> CancelTicketAsync(CancelTicketCmd c) =>
+            Result(await _engine.CancelTicketAsync(c.TicketId));
+
+        public async Task<CommandResult> ManualOrderAsync(ManualOrderCmd c, CommandUser u)
+        {
+            if (c.Market != "S" && c.Market != "V") return CommandResult.Fail("Geçersiz piyasa (S/V).");
+            if (c.Qty <= 0) return CommandResult.Fail("Miktar sıfırdan büyük olmalı.");
+            var sym = SymbolStore.Instance.GetSymbolByOrderBookID(c.OrderbookId);
+            if (sym == null) return CommandResult.Fail("Sembol bulunamadı.");
+
+            int rawPrice = (int)Math.Round(c.Price * sym.PriceMultiplier);
+            return Result(await _engine.ManualOrderAsync(c.AccountId, u.UserName, c.Market, c.Side, c.OrderbookId,
+                c.PairId, rawPrice, c.Qty, c.OffHours ? 1 : 0, u.ShortCode));
+        }
+
+        public async Task<CommandResult> ReplaceOrderAsync(ReplaceOrderCmd c)
+        {
+            var sym = SymbolStore.Instance.GetSymbolByOrderBookID(c.OrderbookId);
+            if (sym == null) return CommandResult.Fail("Sembol bulunamadı.");
+            long rawPrice = (long)Math.Round(c.Price * sym.PriceMultiplier);
+            return Result(await _engine.ReplaceOrderAsync(c.AccountId, c.OrderToken, c.OrderbookId, c.Channel, c.Side, rawPrice, c.Qty));
+        }
+
+        public async Task<CommandResult> CancelOrderAsync(CancelOrderCmd c)
+        {
+            if (string.IsNullOrEmpty(c.Channel)) return CommandResult.Fail("Kanal bilgisi eksik.");
+            return Result(await _engine.CancelOrderAsync(c.AccountId, c.OrderToken, c.Channel));
+        }
+
+        public async Task<CommandResult> StopOrderAsync(StopOrderCmd c)
+        {
+            var so = new StopOrderInfo
+            {
+                StopOrderId = c.StopOrderId is null or <= 0 ? TicketIDGenerator.NewStopOrderID() : c.StopOrderId.Value,
+                OrderbookId = c.OrderbookId,
+                Side = c.Side,
+                Qty = c.Qty,
+                RuleType = c.RuleType,
+                RuleValue = c.RuleValue,
+                Status = c.Status,
+                AccountId = c.AccountId,
+            };
+            return await _engine.StopOrderAsync(so) ? CommandResult.Success(so.StopOrderId) : EngineDown();
+        }
+
+        public async Task<CommandResult> CancelStopOrderAsync(CancelStopOrderCmd c) =>
+            Result(await _engine.CancelStopOrderAsync(c.StopOrderId));
+
+        public async Task<CommandResult> JobAsync(JobCmd c, CommandUser u)
+        {
+            long jobId = c.JobId is null or 0 ? TicketIDGenerator.NewID() : c.JobId.Value;
+            AppLogger.Instance.Log("INFO", $"Job: account={c.AccountId} type={c.JobType} status={c.Status} user={u.UserName}");
+            return await _engine.JobAsync(jobId, c.JobType, c.AccountId, u.UserName, c.JobName, c.Status, c.Parameters)
+                ? CommandResult.Success(jobId) : EngineDown();
+        }
+
+        /// <summary>Pair tanımlarını DB'den yeniden yükler (admin).</summary>
+        public async Task<CommandResult> ReloadPairsAsync()
+        {
+            try { LoadPairs(); }
+            catch (Exception ex) { return CommandResult.Fail("Pair'ler yüklenemedi: " + ex.Message); }
+            return Result(await _engine.GenericMsgAsync("reload_pairs", ""));
+        }
+
+        /// <summary>Aracı kurum web servisine yeniden login.</summary>
+        public CommandResult BrokerLogin(long accountId)
+        {
+            if (!AccountManager.Instance.TryGetAccount(accountId, out var account)) return CommandResult.Fail("Hesap bulunamadı.");
+            account.StartSpotWeb();
+            return CommandResult.Success();
+        }
+
+        /// <summary>Pozisyonları DB'den yeniden kurar.</summary>
+        public CommandResult ReloadPositions(long accountId)
+        {
+            if (!AccountManager.Instance.TryGetAccount(accountId, out var account)) return CommandResult.Fail("Hesap bulunamadı.");
+            account.Positions.Init(accountId);
+            web.PositionsReloaded(accountId);
+            return CommandResult.Success();
+        }
+
+        /// <summary>Sembol açık pozisyonlarını aracı kurum raporundan yeniden kurar.</summary>
+        public CommandResult RebuildSymbolPositions(long accountId)
+        {
+            if (!AccountManager.Instance.TryGetAccount(accountId, out var account)) return CommandResult.Fail("Hesap bulunamadı.");
+            account.Positions.RebuildSymbolOpenPositionsFromReport(account.AccountName, account.spot_web, account.viop_web);
+            web.PositionsReloaded(accountId);
+            return CommandResult.Success();
+        }
+
+        /// <summary>Aracı kurum (back office) pozisyonlarını çekip yayınlar.</summary>
+        public CommandResult RequestBackOfficePositions(long accountId)
+        {
+            if (!AccountManager.Instance.TryGetAccount(accountId, out var account)) return CommandResult.Fail("Hesap bulunamadı.");
+            try
+            {
+                if (account.viop_web != null)
+                {
+                    var v = account.viop_web.GetPositions().Select(p => new BackOfficePositionDto(
+                        accountId, "V", p.Symbol, p.StartOfDayLong - p.StartOfDayShort, p.NetPosition)).ToList();
+                    web.BackOfficePositions(accountId, "V", v);
+                }
+                if (account.spot_web != null)
+                {
+                    var s = account.spot_web.GetPortfolio().Select(p => new BackOfficePositionDto(
+                        accountId, "S", p.Symbol, 0, p.Qty)).ToList();
+                    web.BackOfficePositions(accountId, "S", s);
+                }
+                return CommandResult.Success();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Instance.Log("ERROR", $"Back office pozisyonları alınamadı: {ex.Message}");
+                return CommandResult.Fail("Aracı kurum pozisyonları alınamadı: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Ladder aboneliği. Önbellekte varsa snapshot hemen döner; yoksa engine'e abone olunur ve
+        /// snapshot geldiğinde gruba yayınlanır.
+        /// </summary>
+        public async Task<LadderSnapshotDto?> SubscribeLadderAsync(long orderbookId)
+        {
+            if (_ladderCache.TryGetBook(orderbookId, out var book))
+                return LadderSnapshotDto.From(book, PriceMultiplier(orderbookId));
+
+            if (!_ladderCache.IsSubscribed(orderbookId))
+            {
+                _ladderCache.MarkSubscribed(orderbookId);
+                await _engine.LadderSubscribeAsync(orderbookId);
+            }
+            return null;
+        }
+
+        private static CommandResult Result(bool sent) => sent ? CommandResult.Success() : EngineDown();
+        private static CommandResult EngineDown() => CommandResult.Fail("Spread Engine'e ulaşılamıyor.");
+
+        // =====================================================================
+        //  Yardımcılar
+        // =====================================================================
+
+        private static bool IsShortSellEnabled(BaseTicket ticket)
+        {
+            var exec_params = (ticket.ExecParams ?? "").Split(';');
+            foreach (var p in exec_params)
+            {
+                var kv = p.Split(':');
+                if (kv.Length == 2 && kv[0] == "ss" && kv[1] == "1")
+                    return true;
+            }
+            return false;
+        }
+
+        private static long GetContractSize(BaseTicket ticket)
+        {
+            var exec_params = (ticket.ExecParams ?? "").Split(';');
+            foreach (var p in exec_params)
+            {
+                var kv = p.Split(':');
+                if (kv.Length == 2 && kv[0] == "cs" && long.TryParse(kv[1], out var cs))
+                    return cs;
+            }
+            return 0;
+        }
+
+        private bool CheckPairPosition(BaseTicket ticket)
+        {
+            if (AccountManager.Instance.TryGetAccount(ticket.AccountID, out var account))
+            {
+                if (ticket.Side == "Buy")
+                {
+                    var position = account.Positions.GetPairPosition(ticket.PairID);
+
+                    //side = B ise bu viop al spot sat demek.. bekleyenleri ve yeni geleni topla mevcut poz. ile karşılaştır
+                    var pair = PairStore.GetPairDef(ticket.PairID);
+                    if (pair == null)
+                    {
+                        Reject(ticket, "Pair Not Found!");
+                        return false;
+                    }
+
+                    var fut_contr = SymbolStore.Instance.GetSymbolByOrderBookID(pair.FutureOBookID);
+                    if (fut_contr == null)
+                    {
+                        Reject(ticket, "Future Symbol Not Found!");
+                        return false;
+                    }
+
+                    long contract_size = GetContractSize(ticket);
+                    if (contract_size == 0)
+                        contract_size = fut_contr.ContractSize;
+
+                    long working_spot = account.Tickets.GetWorkingQty(ticket.PairID);
+                    long tot_spot_need = (working_spot + ticket.Quantity) * contract_size;
+
+                    //önce spot long pozisyonları kapatmalı. short sell için izinli olsa bile.
+                    if (position.Spot_Quantity > 0 && IsShortSellEnabled(ticket))
+                    {
+                        Reject(ticket, "You should close your long spot position first!");
+                        return false;
+                    }
+
+                    if (tot_spot_need > position.Spot_Quantity && !IsShortSellEnabled(ticket))
+                    {
+                        Reject(ticket, "Not enough long spot position!");
+                        return false;
+                    }
+
+                    AppLogger.Instance.Log("INFO", $"Future_Quantity: {position.Future_Quantity}, ticket.LeavesQty: {ticket.LeavesQty}");
+                }
+                return true;
+            }
+            else return false;
+        }
     }
 }

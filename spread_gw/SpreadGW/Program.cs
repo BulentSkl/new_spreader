@@ -10,13 +10,9 @@ namespace SpreadGW
     {
         public static void Main(string[] args)
         {
-            // Geriye uyumluluk: ilk argüman eskiden olduğu gibi local IP olabilir ("SpreadGW 127.0.0.1").
-            string localIp = args.Length > 0 && !args[0].StartsWith('-') ? args[0] : "192.168.1.88";
-            var hostArgs = args.Length > 0 && !args[0].StartsWith('-') ? args[1..] : args;
-
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
-                Args = hostArgs,
+                Args = args,
                 // systemd altında çalışırken de appsettings/certs/wwwroot uygulama klasöründen okunur
                 ContentRootPath = AppContext.BaseDirectory,
             });
@@ -26,6 +22,10 @@ namespace SpreadGW
             builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
             builder.Configuration.AddEnvironmentVariables();
 
+            // Gateway iş logları (AppLogger). Varsayılan: <DataPath>/logs
+            AppLogger.LogDirectory = builder.Configuration["paths:LogPath"]
+                ?? Path.Combine(builder.Configuration["paths:DataPath"] ?? AppContext.BaseDirectory, "logs");
+
             var connStr = builder.Configuration.GetConnectionString("SpreadDB")
                 ?? throw new InvalidOperationException("ConnectionStrings:SpreadDB tanımlı değil.");
 
@@ -33,7 +33,7 @@ namespace SpreadGW
             builder.Services.AddSingleton(NpgsqlDataSource.Create(connStr));
             builder.Services.AddSingleton<WebDb>();
             builder.Services.AddSingleton<WebBridge>();
-            builder.Services.AddHostedService<PairPushService>();
+            builder.Services.AddHostedService<PushService>();
 
             // Gateway:Enabled=false → yalnızca web katmanı (engine/aracı kurum bağlantısı yok).
             // Web:DemoFeed=true → (yalnızca Gateway kapalıyken) sahte pair fiyatları.
@@ -42,9 +42,7 @@ namespace SpreadGW
             {
                 builder.Services.AddSingleton<Gateway>();
                 builder.Services.AddSingleton<IPairSource, GatewayPairSource>();
-                builder.Services.AddHostedService(sp => new GatewayHostedService(
-                    sp.GetRequiredService<Gateway>(), sp.GetRequiredService<WebBridge>(),
-                    builder.Configuration, localIp, sp.GetRequiredService<ILogger<GatewayHostedService>>()));
+                builder.Services.AddHostedService<GatewayHostedService>();
             }
             else if (builder.Configuration.GetValue("Web:DemoFeed", false))
             {
@@ -114,17 +112,15 @@ namespace SpreadGW
     }
 
     /// <summary>Mevcut Gateway'i web host'unun yaşam döngüsü içinde başlatır.</summary>
-    public sealed class GatewayHostedService(
-        Gateway gateway, WebBridge bridge, IConfiguration config, string localIp, ILogger<GatewayHostedService> log)
+    public sealed class GatewayHostedService(Gateway gateway, IConfiguration config, ILogger<GatewayHostedService> log)
         : IHostedService
     {
         public Task StartAsync(CancellationToken cancellationToken)
         {
-            _ = bridge; // WebBridge.Instance'ın Gateway'den önce oluşmasını garanti eder
             // Gateway.Start senkron ve DB/ağ işleri yapıyor; web host'unu bekletmemek için arka planda.
             _ = Task.Run(() =>
             {
-                try { gateway.Start(localIp, config); }
+                try { gateway.Start(config); }
                 catch (Exception ex) { log.LogCritical(ex, "Gateway başlatılamadı"); }
             }, cancellationToken);
             return Task.CompletedTask;
