@@ -26,7 +26,10 @@ namespace SpreadGW.DB
 
             try
             {
-                return Convert.ToDateTime(value);
+                // Npgsql timestamptz'yi UTC döndürür (00:00+03 → önceki gün 21:00Z);
+                // .Date ile gün kaymasın diye yerel saate çevrilir. date/timestamp kolonları Unspecified gelir.
+                var dt = Convert.ToDateTime(value);
+                return dt.Kind == DateTimeKind.Utc ? dt.ToLocalTime() : dt;
             }
             catch
             {

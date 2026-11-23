@@ -44,7 +44,7 @@ public sealed class PairAdmin(NpgsqlDataSource ds, IServiceProvider sp, WebBridg
         {
             if (r.IsDBNull(1)) continue;
             list.Add(new Book(r.GetInt64(0), r.GetString(1).Trim(), r.GetString(2).Trim(),
-                r.IsDBNull(3) ? DateTime.MinValue : r.GetDateTime(3).Date, r.IsDBNull(4) ? 0 : r.GetInt64(4)));
+                r.IsDBNull(3) ? DateTime.MinValue : r.GetDateTime(3).ToLocalTime().Date, r.IsDBNull(4) ? 0 : r.GetInt64(4)));
         }
         return list;
     }
