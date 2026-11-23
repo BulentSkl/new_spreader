@@ -1228,7 +1228,8 @@ namespace SpreadGW.DB
         internal List<SettleDate> GetSettleDates()
         {
             List<SettleDate> results = new List<SettleDate>();
-            string commandText = $"SELECT * FROM settle_dates";
+            // Takas tarihi girilmemiş satırlar atlanır (vade tarihi kullanılır)
+            string commandText = $"SELECT * FROM settle_dates WHERE settle_date IS NOT NULL";
 
             try
             {

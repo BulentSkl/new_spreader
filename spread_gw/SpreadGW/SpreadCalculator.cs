@@ -62,7 +62,7 @@ namespace SpreadGW
                         continue;
                     }
 
-                    var settle_date = settle_dates.FirstOrDefault(s => s.expire_date == fut_sym.ExpireDate)?.settle_date ?? fut_sym.ExpireDate;
+                    var settle_date = settle_dates.FirstOrDefault(s => s.expire_date.Date == fut_sym.ExpireDate.Date)?.settle_date ?? fut_sym.ExpireDate.Date;
                     var days_to_expire = (int)settle_date.Subtract(DateTime.Now.Date).TotalDays;
 
                     SpreadPair pair_f;

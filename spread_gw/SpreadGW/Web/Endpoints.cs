@@ -165,6 +165,31 @@ public static class Endpoints
             return Results.Ok(new PairChangeResult(n, notified, warning));
         });
 
+        // ---------------- Admin: takas tarihleri ----------------
+        admin.MapGet("/settle-dates", async (SettleDatesAdmin sd) =>
+        {
+            var (items, missing) = await sd.ListAsync();
+            return Results.Ok(new { items, missing });
+        });
+
+        admin.MapPut("/settle-dates", async (SaveSettleDateRequest req, SettleDatesAdmin sd, PairAdmin pa, ClaimsPrincipal u) =>
+        {
+            var exp = req.ExpireDate.Date;
+            if (exp.Year < 2000 || exp.Year > 2100) return Results.BadRequest(new { error = "Geçersiz vade tarihi." });
+            if (req.SettleDate is { } s && (s.Date < exp || s.Date > exp.AddDays(31)))
+                return Results.BadRequest(new { error = "Takas tarihi vade ile vade + 31 gün arasında olmalı." });
+            await sd.SaveAsync(exp, req.SettleDate?.Date);
+            var (notified, warning) = await pa.ApplyAsync(u.Identity!.Name!);
+            return Results.Ok(new PairChangeResult(1, notified, warning));
+        });
+
+        admin.MapDelete("/settle-dates/{date}", async (DateTime date, SettleDatesAdmin sd, PairAdmin pa, ClaimsPrincipal u) =>
+        {
+            if (!await sd.DeleteAsync(date.Date)) return Results.NotFound();
+            var (notified, warning) = await pa.ApplyAsync(u.Identity!.Name!);
+            return Results.Ok(new PairChangeResult(1, notified, warning));
+        });
+
         // ---------------- Sağlık ----------------
         api.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.Now }));
     }

@@ -228,6 +228,21 @@ export interface PairCandidate {
   futureExpireDate: string
 }
 
+export interface SettleDateRow {
+  expireDate: string
+  settleDate: string | null
+  contracts: number
+  pairs: number
+  past: boolean
+}
+
+export interface MissingSettleDate {
+  expireDate: string
+  suggested: string
+  contracts: number
+  pairs: number
+}
+
 export interface PairChangeResult {
   count: number
   engineNotified: boolean

@@ -7,6 +7,7 @@ import { OMS } from '../panels/OMS'
 import { Positions } from '../panels/Positions'
 import { AccSummary } from '../panels/AccSummary'
 import { PairList } from '../panels/PairList'
+import { SettleDates } from '../panels/SettleDates'
 
 export interface PanelDef {
   /** dockview component id; layout JSON'una yazılır — değiştirilmemeli */
@@ -48,7 +49,7 @@ export const PANELS: PanelDef[] = [
 
   { id: 'PairGroups', title: 'Pair Groups', category: 'Tanımlar', multi: false, ...ph(5) },
   { id: 'PairList', title: 'Pairs', category: 'Tanımlar', component: PairList, multi: false, adminOnly: true, minimumWidth: 420 },
-  { id: 'SettleDates', title: 'Settle Dates', category: 'Tanımlar', multi: false, adminOnly: true, ...ph(5) },
+  { id: 'SettleDates', title: 'Settle Dates', category: 'Tanımlar', component: SettleDates, multi: false, adminOnly: true, minimumWidth: 360 },
 ]
 
 export const PANEL_MAP: Record<string, PanelDef> = Object.fromEntries(PANELS.map((p) => [p.id, p]))
