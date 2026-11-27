@@ -123,7 +123,14 @@ void OrderBook::InitializeLadder()
         table.push_back(te);
     }
 
-    auto raw_floor = static_cast<int64_t>(std::round((raw_ceiling_price_ / 1.10) * 0.90));
+    // Taban günlük limit dosyasından gelir; dosyada yoksa eski yöntemle tavandan türetilir
+    // (tavan = önceki kapanış * 1.10, taban = önceki kapanış * 0.90 varsayımı).
+    int64_t raw_floor = raw_floor_price_;
+    if (raw_floor == 0)
+    {
+        raw_floor = static_cast<int64_t>(std::round((raw_ceiling_price_ / 1.10) * 0.90));
+        app_logger->warn("No lower price limit for symbol: {}, derived from ceiling", Sym);
+    }
     raw_floor = ToInt(AdjustPriceToNearestTick(ToDouble(raw_floor)));
     ladder_.init(raw_floor, raw_ceiling_price_, table);
     // Batch nesnesini (re)oluştur — ladder boyutuyla hizalı
@@ -207,8 +214,13 @@ void OrderBook::SetCeiling()
         return;
     }
     raw_ceiling_price_ = ToInt(ceiling);
-   
-    prev_close = ceiling / 1.1;
+
+    double floor = PriceLimitStore::GetInstance().GetLowerLimit(Sym);
+    raw_floor_price_ = (floor > 0.0 && floor < ceiling) ? ToInt(floor) : 0;
+
+    // Önceki gün fiyatı limit dosyasından (pay: referans, VİOP: son uzlaşma).
+    // Dosyada yoksa InitPrevCloses() Postgres bültenlerinden doldurur.
+    _prev_close = PriceLimitStore::GetInstance().GetReferencePrice(Sym);
 }
 
 uint32_t OrderBook::GetCeiling() const

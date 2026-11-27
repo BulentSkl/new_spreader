@@ -1193,23 +1193,15 @@ int main(int argc, char *argv[])
     AccountManager::GetInstance().Init(accounts_file);
 
     {
-        if (!price_limit_date.empty())
-        {
-            // -date verildiyse (geliştirme/test amaçlı) DB'den oku
-            auto limits = PostgreDB::getInstance().getDailyPriceLimits(price_limit_date);
-            app_logger->info("Loaded {} daily price limits from DB (date: {})",
-                             limits.size(), price_limit_date);
-            PriceLimitStore::GetInstance().Load(std::move(limits));
-        }
-        else
-        {
-            // Önce data_path/book_limits altındaki günlük dosyaya bakılır, yoksa API'den okunur
-            const std::string url = "https://45.132.181.116:4431/symbols";
-            const std::string api_key = "bw_api_67db8bdf-dfbf-4b0a-8523-37154484f85c";
-            bool ok = PriceLimitStore::GetInstance().LoadDaily(config.data_path, url, api_key);
-            app_logger->info("Loaded {} daily price limits (success: {})",
-                             PriceLimitStore::GetInstance().Size(), ok);
-        }
+        // Tavan/taban: Borsa İstanbul pay marj dosyası (.E) + VİOP sözleşme dosyası (F_).
+        // -date verildiyse o günün dosyaları, verilmediyse bugünün dosyaları kullanılır.
+        std::string limit_date = price_limit_date.empty() ? getCurrentDate_yyyyMMdd() : price_limit_date;
+        limit_date.erase(std::remove(limit_date.begin(), limit_date.end(), '-'), limit_date.end());
+        bool ok = PriceLimitStore::GetInstance().LoadDaily(config.data_path, limit_date);
+        app_logger->info("Loaded {} daily price limits for {} (success: {})",
+                         PriceLimitStore::GetInstance().Size(), limit_date, ok);
+        if (!ok)
+            app_logger->error("Günlük limit dosyalarından en az biri yüklenemedi; tavanı olmayan book'lar işlenmeyecek");
     }
 
     std::vector<std::unique_ptr<GlimpseClient>> glimpse_clients;

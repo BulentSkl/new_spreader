@@ -145,12 +145,12 @@ private:
     uint32_t last_market_nanosec_ = 0;
     uint32_t _bid = 0;
     uint32_t _ask = 0;
-    double prev_close = 0;
     double p_Bid = 0, p_Ask = 0;
     int64_t p_BidSize = 0, p_AskSize = 0;
     double priceMultiplier = 1.0;
     uint8_t product;
     uint32_t raw_ceiling_price_ = 0;
+    uint32_t raw_floor_price_ = 0; // günlük limit dosyasından; yoksa 0 (tavandan türetilir)
     uint8_t short_sell_restriction = 0;
     double _prev_close = 0;
     uint32_t last_trade_price_raw_ = 0;

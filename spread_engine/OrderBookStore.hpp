@@ -206,8 +206,9 @@ inline void OrderBookStore::InitPrevCloses()
         if (bulletin.market == "PAY")
             symbol = bulletin.symbol + ".E";
 
+        // Limit dosyasından gelen referans fiyat önceliklidir; bülten yalnızca yedek.
         auto book = GetBookBySymbol(symbol);
-        if (book)
+        if (book && book->GetPrevClose() <= 0)
             book->SetPrevClose(bulletin.closing_price);
     }
 }
