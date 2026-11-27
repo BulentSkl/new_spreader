@@ -221,16 +221,20 @@ public:
         auto take = [](std::atomic<uint64_t> &a) { return a.exchange(0, std::memory_order_relaxed); };
         const uint64_t pkts = take(diag_packets_), buf = take(diag_buffered_), msgs = take(diag_msgs_),
                        drop = take(diag_dropped_seq_), unk = take(diag_unknown_ob_), noceil = take(diag_no_ceiling_),
-                       chg = take(diag_price_changes_);
-        app_logger->info("DIAG {} pkts={} buffered={} msgs={} start_seq={} last_seq={} dropped_seq={} unknown_ob={} no_ceiling={} price_changes={} books={}",
+                       chg = take(diag_price_changes_), stray = take(diag_stray_);
+        app_logger->info("DIAG {} pkts={} buffered={} msgs={} start_seq={} last_seq={} dropped_seq={} unknown_ob={} no_ceiling={} price_changes={} stray={} books={}",
                          partitionName, pkts, buf, msgs, startSeqNum, diag_last_seq_.load(std::memory_order_relaxed),
-                         drop, unk, noceil, chg, local_book_cache_.size());
+                         drop, unk, noceil, chg, stray, local_book_cache_.size());
     }
+
+    /// RX worker bu partition'ın queue'sunda başka porta ait (yanlış yönlenmiş) paket gördüğünde çağırır.
+    void AddStray() { diag_stray_.fetch_add(1, std::memory_order_relaxed); }
 
 private:
     // Teşhis sayaçları (paket thread'i yazar, main loop okur/sıfırlar)
     std::atomic<uint64_t> diag_packets_{0}, diag_buffered_{0}, diag_msgs_{0}, diag_dropped_seq_{0},
-        diag_unknown_ob_{0}, diag_no_ceiling_{0}, diag_price_changes_{0}, diag_last_seq_{0};
+        diag_unknown_ob_{0}, diag_no_ceiling_{0}, diag_price_changes_{0}, diag_last_seq_{0},
+        diag_stray_{0};
 
     ankerl::unordered_dense::map<uint32_t, OrderBook *> local_book_cache_;
 

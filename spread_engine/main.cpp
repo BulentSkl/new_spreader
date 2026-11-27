@@ -284,6 +284,7 @@ int rte_flow_queue_worker(void *arg)
                                      args->queue_id, rte_be_to_cpu_16(eth->ether_type), rte_pktmbuf_pkt_len(m),
                                      rte_be_to_cpu_16(eth->ether_type) == 0x8100 ? " (VLAN etiketli!)" : "");
                 stray_count++;
+                partition->AddStray();
                 rte_pktmbuf_free(m);
                 continue;
             }
@@ -293,6 +294,7 @@ int rte_flow_queue_worker(void *arg)
             if (unlikely(iph->next_proto_id != IPPROTO_UDP))
             {
                 stray_count++;
+                partition->AddStray();
                 rte_pktmbuf_free(m);
                 continue;
             }
@@ -313,6 +315,7 @@ int rte_flow_queue_worker(void *arg)
                                      args->queue_id, src, dst, dst_port, expected_port);
                 }
                 stray_count++;
+                partition->AddStray();
                 rte_pktmbuf_free(m);
                 continue;
             }
@@ -1112,6 +1115,26 @@ int main(int argc, char *argv[])
     {
         if (!setup_rte_flow_rules(RX_PORT, config.partitions, config.rte_flow_drop_unmatched))
             rte_exit(EXIT_FAILURE, "rte_flow rule setup failed\n");
+
+        // Port start ile flow kurulumu arasında, kural yokken tüm trafik queue 0'a düşer
+        // (MQ_RX_NONE). Worker'lar başlamadan bu birikmiş paketleri at; aksi halde
+        // queue 0'ın worker'ı bunları STRAY olarak görür.
+        uint64_t drained_total = 0;
+        struct rte_mbuf *drain_bufs[BURST_SIZE];
+        for (int q = 0; q < num_queues; q++)
+        {
+            uint64_t drained = 0;
+            uint16_t n;
+            while ((n = rte_eth_rx_burst(RX_PORT, q, drain_bufs, BURST_SIZE)) > 0)
+            {
+                rte_pktmbuf_free_bulk(drain_bufs, n);
+                drained += n;
+            }
+            if (drained > 0)
+                printf("rte_flow: queue %d -> flow kurulumu öncesi %lu paket atıldı\n", q, drained);
+            drained_total += drained;
+        }
+        app_logger->info("rte_flow: flow kurulumu öncesi biriken {} paket atıldı", drained_total);
     }
 
     std::cout << "Started DPDK receiver on port " << RX_PORT << std::endl;
