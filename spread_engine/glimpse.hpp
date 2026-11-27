@@ -55,6 +55,8 @@ public:
     std::string UserName;
     std::string Password;
     std::string ClientName;
+    bool captureEnabled = false; // config: capture.glimpse
+    std::string captureDir;      // config: capture.path/<timestamp>
 
     
     int Port;

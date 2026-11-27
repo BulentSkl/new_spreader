@@ -1010,7 +1010,7 @@ int main(int argc, char *argv[])
     for (auto &pconf : config.partitions)
     {
         std::cout << "Partition starting " << pconf.partitionName << std::endl;
-        partitions.emplace_back(std::make_unique<PartitionManager>(pconf.partitionName, pconf.multicastPort));
+        partitions.emplace_back(std::make_unique<PartitionManager>(pconf.partitionName, pconf.multicastPort, config.capture));
     }
 
     PairStore::GetInstance().Init();
@@ -1196,6 +1196,8 @@ int main(int argc, char *argv[])
         std::string pname = part_conf.partitionName;
         std::string glimpse_name = part_conf.partitionName;
         auto gc = std::make_unique<GlimpseClient>(glimpse_name);
+        gc->captureEnabled = config.capture.glimpse;
+        gc->captureDir = captureSessionDir(config.capture);
         gc->RemoteAddress = part_conf.glimpseIP;
         gc->Port = part_conf.glimpsePort;
         gc->UserName = part_conf.glimpseUser;

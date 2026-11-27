@@ -47,16 +47,20 @@ struct BufferedPacket
 class PartitionManager
 {
 public:
-    PartitionManager(const std::string &partName, const int mcastPort)
+    PartitionManager(const std::string &partName, const int mcastPort,
+                     const CaptureConfig &capture = {})
         : partitionName(partName), mcast_port(mcastPort), running(false), fbbuilder(1024)
     {
-        auto now = std::chrono::system_clock::now();
-        auto time_t_now = std::chrono::system_clock::to_time_t(now);
-        struct tm timeinfo;
-        localtime_r(&time_t_now, &timeinfo);
-
-        char timestamp[32];
-        strftime(timestamp, sizeof(timestamp), "%Y%m%d_%H%M", &timeinfo);
+        // Multicast capture config'den açıksa mmap logger oluşturulur; kapalıysa
+        // nullptr kalır ve hot path'te sadece tek bir (tahmin edilen) branch maliyeti olur.
+        if (capture.multicast)
+        {
+            mmap_logger = std::make_unique<AsyncMmapLogger>(
+                captureSessionDir(capture), partitionName, capture.mmap_size_mb * 1024 * 1024,
+                capture.cpu_core_id);
+            std::cout << "Multicast capture enabled for " << partitionName
+                      << " -> " << captureSessionDir(capture) << std::endl;
+        }
     }
     PartitionManager() : partitionName("partName"), core_id(1), running(false) {}
 
@@ -74,8 +78,8 @@ public:
             diag_buffered_.fetch_add(1, std::memory_order_relaxed);
             buffered_packets_.emplace_back(payload, len);
             //  std::cout << "buffering\n";
-            /* (logPacket)
-                mmap_logger->write(payload, len);*/
+            if (unlikely(mmap_logger != nullptr) && logPacket)
+                mmap_logger->write(payload, len);
             return;
         }
 
@@ -230,6 +234,8 @@ private:
 
     ankerl::unordered_dense::map<uint32_t, OrderBook *> local_book_cache_;
 
+    std::unique_ptr<AsyncMmapLogger> mmap_logger; // capture.multicast kapalıysa nullptr
+
     std::vector<BufferedPacket> buffered_packets_;
 
     std::string partitionName;
@@ -294,8 +300,8 @@ private:
                 diag_dropped_seq_.fetch_add(1, std::memory_order_relaxed);
         }
 
-        /* if (logPacket)
-             mmap_logger->write(payload, len);*/
+        if (unlikely(mmap_logger != nullptr) && logPacket)
+            mmap_logger->write(payload, len);
     }
 
    

@@ -56,7 +56,8 @@ private:
 public:
     AsyncMmapLogger(const std::string &base_dir,
                     const std::string &queue_name,
-                    size_t initial_size = 256 * 1024 * 1024)
+                    size_t initial_size = 256 * 1024 * 1024,
+                    int cpu_core_id = -1) // < 0: pin'leme yapılmaz
         : msg_queue(16384), base_dir(base_dir), queue_name(queue_name), file_size(initial_size)
     {
 
@@ -69,11 +70,14 @@ public:
         logger_thread = std::thread(&AsyncMmapLogger::logger_thread_func, this);
 
         // Thread'i ayrı core'a pin'le (worker'lardan uzakta)
-        cpu_set_t cpuset;
-        CPU_ZERO(&cpuset);
-        CPU_SET(10, &cpuset); // Core 10 kullan
-        pthread_setaffinity_np(logger_thread.native_handle(),
-                               sizeof(cpu_set_t), &cpuset);
+        if (cpu_core_id >= 0)
+        {
+            cpu_set_t cpuset;
+            CPU_ZERO(&cpuset);
+            CPU_SET(cpu_core_id, &cpuset);
+            pthread_setaffinity_np(logger_thread.native_handle(),
+                                   sizeof(cpu_set_t), &cpuset);
+        }
     }
 
     ~AsyncMmapLogger()
