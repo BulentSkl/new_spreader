@@ -49,8 +49,6 @@ struct AppConfig
     std::string pay_mcast_ip;
     std::string viop_mcast_ip;
     bool use_rte_flow = true;
-    /// false: eşleşmeyen paketler düşürülmez, queue 0'a düşer ve teşhis logunda örneklenir
-    bool rte_flow_drop_unmatched = true;
     CaptureConfig capture;
 };
 
@@ -95,7 +93,6 @@ inline AppConfig readConfigFile(const std::string &filename)
         config.pay_mcast_ip = jsonData["pay_mcast_ip"];
         config.viop_mcast_ip = jsonData["viop_mcast_ip"];
         config.use_rte_flow = jsonData.value("use_rte_flow", true);
-        config.rte_flow_drop_unmatched = jsonData.value("rte_flow_drop_unmatched", true);
 
         config.capture.cpu_core_id = config.loggers_cpu_core_id;
         if (jsonData.contains("capture") && jsonData["capture"].is_object())
