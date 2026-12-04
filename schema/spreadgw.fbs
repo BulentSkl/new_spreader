@@ -81,6 +81,23 @@ table LadderUnsubscribe {
   orderbook_id: long;
 }
 
+// Engine'de hesaplanan endeks (indices + indice_stocks): Σ(fiyat × pay adedi) / divisor.
+// Bir tarafı boş olan hissede son işlem, o da yoksa referans fiyatı kullanılır; missing_* bu
+// yedek fiyatla hesaplanan bileşen sayısıdır (0 değilse o değer gerçekleşebilir değildir).
+table IndexValue {
+  name: string;
+  last: double;
+  bid: double;
+  ask: double;
+  mid: double;
+  divisor: double;
+  components: int;
+  unresolved: int;    // orderbook'u bulunamayan bileşen (değerlere katılmaz)
+  missing_bid: int;
+  missing_ask: int;
+  missing_last: int;  // hiç işlem görmemiş (referans fiyatı kullanılan) bileşen
+}
+
 union MessageContent {
   MarketTime,
   MarketData,
@@ -100,7 +117,8 @@ union MessageContent {
   LadderDelta,
   LadderSubscribe,
   LadderUnsubscribe,
-  GenericMsg
+  GenericMsg,
+  IndexValue
 }
 
 table Envelope {

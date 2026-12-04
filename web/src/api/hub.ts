@@ -1,6 +1,7 @@
 import * as signalR from '@microsoft/signalr'
 import type {
   CommandResult,
+  IndexValue,
   LadderDelta,
   LadderSnapshot,
   Margin,
@@ -34,11 +35,14 @@ export interface ServerEvents {
   ladderDelta: LadderDelta
   /** Pair tanımları değişti (admin ekledi/sildi) */
   pairsChanged: string
+  /** Değişen endeks değerleri (engine) */
+  indexValues: IndexValue[]
 }
 type EventName = keyof ServerEvents
 const EVENT_NAMES: EventName[] = [
   'pairs', 'marketTime', 'ticket', 'order', 'pairPosition', 'symbolPositions', 'positionsReloaded',
   'margin', 'job', 'stopOrder', 'backOfficePositions', 'ladderSnapshot', 'ladderDelta', 'pairsChanged',
+  'indexValues',
 ]
 
 const handlers = new Map<EventName, Set<(data: never) => void>>()

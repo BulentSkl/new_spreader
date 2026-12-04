@@ -76,3 +76,19 @@ public sealed record AccountSnapshot(
 public sealed record SymbolDto(
     long OrderbookId, string Code, long ProductType, long ContractSize, decimal PriceMultiplier,
     DateTime ExpireDate, decimal Bid, decimal Ask);
+
+/// <summary>
+/// Engine'de hesaplanan endeks (Σ fiyat × pay adedi / divisor). MissingBid/Ask &gt; 0: o taraftaki bazı
+/// hisselerde fiyat yok, yedek (son işlem/referans) kullanıldı; değer gerçekleşebilir değil.
+/// Valid = false: divisor tanımsız/kaldırılmış ya da orderbook'u bulunamayan bileşen var.
+/// </summary>
+public sealed record IndexValueDto(
+    string Name, double Last, double Bid, double Ask, double Mid, double Divisor,
+    int Components, int Unresolved, int MissingBid, int MissingAsk, int MissingLast, bool Valid, DateTime Time)
+{
+    public static IndexValueDto From(spreadgw.IndexValue v, long timestampMs) => new(
+        v.Name ?? "", v.Last, v.Bid, v.Ask, v.Mid, v.Divisor,
+        v.Components, v.Unresolved, v.MissingBid, v.MissingAsk, v.MissingLast,
+        v.Divisor > 0 && v.Components > 0 && v.Unresolved == 0,
+        timestampMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(timestampMs).LocalDateTime : DateTime.Now);
+}

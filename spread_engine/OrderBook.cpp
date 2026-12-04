@@ -335,7 +335,7 @@ bool OrderBook::ExecuteOrder(char side, uint64_t orderID, int64_t qty)
     if (it != orders.end())
     {
         uint32_t price = it->second.Price;
-        last_trade_price_raw_ = price;
+        std::atomic_ref<uint32_t>(last_trade_price_raw_).store(price, std::memory_order_relaxed);
         vwap_notional_ += ToDouble(price) * qty;
         vwap_qty_ += qty;
         it->second.Qty -= qty;
@@ -366,7 +366,7 @@ bool OrderBook::ExecuteOrderFromWire(const uint8_t *p)
     if (it != orders.end())
     {
         uint32_t price = it->second.Price;
-        last_trade_price_raw_ = price;
+        std::atomic_ref<uint32_t>(last_trade_price_raw_).store(price, std::memory_order_relaxed);
         vwap_notional_ += ToDouble(price) * quantity;
         vwap_qty_ += quantity;
 

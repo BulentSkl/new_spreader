@@ -101,6 +101,7 @@ namespace SpreadGW
             ds_client.OnStopOrderChanged += Pipesrv_OnStopOrderChanged;
             ds_client.OnLadderSnapshot += OnLadderSnapshotReceived;
             ds_client.OnLadderDelta += OnLadderDeltaReceived;
+            ds_client.OnIndexValue += (_, e) => web.PublishIndex(IndexValueDto.From(e.Value, e.Timestamp));
 
             _ = ds_client.ConnectWithRetryAsync();
 

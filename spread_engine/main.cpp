@@ -50,6 +50,7 @@
 #include "OrderBookStore.hpp"
 #include "postgredb.hpp"
 #include "PriceLimitStore.hpp"
+#include "IndexCalculator.hpp"
 #include "RestoreManager.hpp"
 
 #define RX_RING_SIZE 2048
@@ -416,6 +417,14 @@ void main_loop_tick(uint64_t now_cycles, uint64_t &last_ts, uint64_t hz)
 
         ouch_cnt++;
         ms100_cnt++;
+
+        // Endeksler: son işlem değeri + değişenlerin gateway'e gönderimi
+        static int index_cnt = 0;
+        if (++index_cnt >= 250)
+        {
+            index_cnt = 0;
+            IndexStore::Instance().Tick();
+        }
 
         if (ms100_cnt == 100)
         {
@@ -910,6 +919,11 @@ void handle_gateway_msg(const std::vector<uint8_t> &data)
             PairStore::GetInstance().Init();
             app_logger->info("Pairs reloaded.");
         }
+        else if (msg == "reload_indices")
+        {
+            bool ok = IndexStore::Instance().Load();
+            app_logger->info("Indices reloaded (success: {}).", ok);
+        }
         break;
     }
     default:
@@ -1223,6 +1237,8 @@ int main(int argc, char *argv[])
     }
     /**************************************/
     OrderBookStore::GetInstance().InitPrevCloses();
+    // Endeksler: kitaplar, referans fiyatları ve önceki kapanışlar hazır
+    IndexStore::Instance().Load();
     stopOrderManager.InitFromDB();
 
     // Order book'lar hazir, OUCH oturumu henuz acilmadi: restart oncesinden

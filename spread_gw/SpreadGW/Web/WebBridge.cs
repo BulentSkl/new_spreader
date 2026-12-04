@@ -41,6 +41,8 @@ public static class HubEvents
     public const string LadderDelta = "ladderDelta";
     /// <summary>Pair tanımları değişti; istemci /api/market/pairs'i yeniden çeker.</summary>
     public const string PairsChanged = "pairsChanged";
+    /// <summary>Değişen endeks değerleri (engine'de hesaplanan); ilk durum /api/market/indices.</summary>
+    public const string IndexValues = "indexValues";
 }
 
 /// <summary>
@@ -52,6 +54,8 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
 {
     private readonly ConcurrentDictionary<long, PairTick> _pendingPairs = new();
     private readonly ConcurrentDictionary<long, PendingLadder> _pendingLadders = new();
+    private readonly ConcurrentDictionary<string, IndexValueDto> _indexValues = new();
+    private readonly ConcurrentDictionary<string, IndexValueDto> _pendingIndices = new();
 
     private sealed class PendingLadder
     {
@@ -65,6 +69,15 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
 
     public void PublishPair(SpreadPair pair) => _pendingPairs[pair.PairID] = PairTick.From(pair);
     public void PublishTick(PairTick tick) => _pendingPairs[tick.PairId] = tick;
+
+    public void PublishIndex(IndexValueDto v)
+    {
+        _indexValues[v.Name] = v;
+        _pendingIndices[v.Name] = v;
+    }
+
+    /// <summary>Engine'den gelen son endeks değerleri.</summary>
+    public List<IndexValueDto> IndexValues() => _indexValues.Values.OrderBy(v => v.Name).ToList();
 
     public void MarketTime(long seconds) => Send(HubGroups.Market, HubEvents.MarketTime, seconds);
     public void PairsChanged() => Send(HubGroups.Market, HubEvents.PairsChanged, DateTime.Now);
@@ -124,6 +137,16 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
                     batch.Add(tick);
             if (batch.Count > 0)
                 await hub.Clients.Group(HubGroups.Market).SendAsync(HubEvents.Pairs, batch, ct);
+        }
+
+        if (!_pendingIndices.IsEmpty)
+        {
+            var batch = new List<IndexValueDto>(_pendingIndices.Count);
+            foreach (var name in _pendingIndices.Keys)
+                if (_pendingIndices.TryRemove(name, out var v))
+                    batch.Add(v);
+            if (batch.Count > 0)
+                await hub.Clients.Group(HubGroups.Market).SendAsync(HubEvents.IndexValues, batch, ct);
         }
 
         foreach (var obId in _pendingLadders.Keys)

@@ -119,7 +119,11 @@ public:
     void SetPrevClose(double price);
     double GetPrevClose() const;
 
-    uint32_t GetLastTradePrice() const { return last_trade_price_raw_; }
+    // Partition thread'i yazar; endeks hesabı gibi başka thread'lerden de okunur.
+    uint32_t GetLastTradePrice() const
+    {
+        return std::atomic_ref<uint32_t>(const_cast<uint32_t &>(last_trade_price_raw_)).load(std::memory_order_relaxed);
+    }
 
     // İşlem bazlı VWAP: son Clear() (orderbook flush) sonrası gerçekleşen trade'lerden hesaplanır
     double GetVWAP() const { return vwap_qty_ > 0 ? vwap_notional_ / vwap_qty_ : 0.0; }
@@ -153,7 +157,7 @@ private:
     uint32_t raw_floor_price_ = 0; // günlük limit dosyasından; yoksa 0 (tavandan türetilir)
     uint8_t short_sell_restriction = 0;
     double _prev_close = 0;
-    uint32_t last_trade_price_raw_ = 0;
+    alignas(std::atomic_ref<uint32_t>::required_alignment) uint32_t last_trade_price_raw_ = 0;
     double vwap_notional_ = 0.0;
     int64_t vwap_qty_ = 0;
 

@@ -96,6 +96,14 @@ struct execution_record
     uint64_t matchid;
 };
 
+// Endeks tanımı (indices + indice_stocks). Divisor'ı tanımsız endeksler gelmez.
+struct index_record
+{
+    std::string name;
+    double divisor = 0;
+    std::vector<std::pair<std::string, int64_t>> stocks; // hisse kodu (".E"siz) -> pay adedi
+};
+
 class PostgreDB
 {
 public:
@@ -245,6 +253,38 @@ public:
             app_logger->error("Failed to execute query: {}", e.what());
         }
 
+        return results;
+    }
+
+    // Divisor'ı tanımlı endeksler ve bileşenleri. ok=false: sorgu başarısız (ör. indices tablosu yok).
+    std::vector<index_record> getIndexDefinitions(bool &ok)
+    {
+        std::vector<index_record> results;
+        ok = false;
+        try
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            pqxx::work txn(*conn_);
+            pqxx::result result = txn.exec(
+                "SELECT i.indice_name, i.divisor::float8, s.stock_code, coalesce(s.shares, 0) "
+                "FROM indices i LEFT JOIN indice_stocks s ON s.indice_name = i.indice_name "
+                "WHERE i.divisor IS NOT NULL AND i.divisor > 0 "
+                "ORDER BY i.indice_name, s.stock_code");
+            for (const auto &row : result)
+            {
+                auto name = row[0].as<std::string>();
+                if (results.empty() || results.back().name != name)
+                    results.push_back(index_record{name, row[1].as<double>(), {}});
+                if (!row[2].is_null())
+                    results.back().stocks.emplace_back(row[2].as<std::string>(), row[3].as<int64_t>());
+            }
+            txn.commit();
+            ok = true;
+        }
+        catch (const std::exception &e)
+        {
+            app_logger->error("getIndexDefinitions: {}", e.what());
+        }
         return results;
     }
 

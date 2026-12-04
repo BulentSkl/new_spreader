@@ -75,6 +75,8 @@ public static class Endpoints
         market.MapGet("/pairs", (IPairSource source) =>
             Results.Ok(source.GetPairs().OrderBy(r => r.SpotSymbol).ThenBy(r => r.FutureExpireDate)));
 
+        market.MapGet("/indices", (WebBridge bridge) => Results.Ok(bridge.IndexValues()));
+
         market.MapGet("/symbols", (IServiceProvider sp) =>
             Results.Ok(sp.GetService<Gateway>()?.GetSymbols().OrderBy(s => s.Code) ?? Enumerable.Empty<SymbolDto>()));
 

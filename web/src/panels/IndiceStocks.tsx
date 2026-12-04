@@ -6,7 +6,8 @@ import { gridTheme } from './agTheme'
 import { http } from '../api/http'
 import { confirmDialog, FormDialog } from '../components/Dialogs'
 import { notify } from '../stores/notify'
-import type { ImportIndiceStocksResult, IndiceChangeResult, IndiceRow, IndiceStockRow } from '../api/types'
+import type { ImportIndiceStocksResult, IndexValue, IndiceChangeResult, IndiceRow, IndiceStockRow } from '../api/types'
+import { onServerEvent } from '../api/hub'
 import { fmtNumber } from '../utils/format'
 import { normCode, parseIndiceCsv, parseShares, type IndiceCsvResult } from '../utils/indiceCsv'
 
@@ -61,6 +62,8 @@ export function IndiceStocks({ api, params }: IDockviewPanelProps<IndiceStocksPa
   const [defs, setDefs] = useState<IndiceRow[]>([])
   /** Düzenlenmekte olan divisor metinleri (endeks → metin) */
   const [divEdits, setDivEdits] = useState<Record<string, string>>({})
+  /** Engine'in hesapladığı son değerler (endeks → değer) */
+  const [values, setValues] = useState<Record<string, IndexValue>>({})
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,6 +94,12 @@ export function IndiceStocks({ api, params }: IDockviewPanelProps<IndiceStocksPa
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    const merge = (list: IndexValue[]) => setValues((m) => ({ ...m, ...Object.fromEntries(list.map((v) => [v.name, v])) }))
+    http.get<IndexValue[]>('/api/market/indices').then(merge, () => {})
+    return onServerEvent('indexValues', merge)
+  }, [])
 
   const indices = useMemo(() => {
     const m = new Map<string, number>()
@@ -351,6 +360,7 @@ export function IndiceStocks({ api, params }: IDockviewPanelProps<IndiceStocksPa
                       Kaydet
                     </button>
                   )}
+                  <IndexValueView v={values[d.indiceName]} />
                   {d.divisor == null ? (
                     <span className="sp-badge warn" title="Divisor tanımlanmadan engine bu endeksi hesaplamaz">
                       divisor tanımsız
@@ -432,5 +442,34 @@ export function IndiceStocks({ api, params }: IDockviewPanelProps<IndiceStocksPa
         </FormDialog>
       )}
     </div>
+  )
+}
+
+/** Engine'in hesapladığı değer: son işlem ve bid/ask; yedek fiyat kullanılan taraf uyarılı */
+function IndexValueView({ v }: { v: IndexValue | undefined }) {
+  if (!v) return <span className="muted hide-narrow">engine değeri yok</span>
+  if (!v.valid)
+    return (
+      <span className="sp-badge warn" title={v.unresolved ? `${v.unresolved} bileşenin orderbook'u bulunamadı` : 'Engine bu endeksi hesaplamıyor'}>
+        {v.unresolved ? `${v.unresolved} hisse bulunamadı` : 'hesaplanmıyor'}
+      </span>
+    )
+  const warn = (n: number, side: string) => (n ? `${n} hissede ${side} fiyatı yok (yedek fiyat kullanıldı)` : '')
+  const tip = [
+    `Son işlem: ${fmtNumber(v.last, 2)}${v.missingLast ? ` (${v.missingLast} hissede işlem yok, referans fiyatı)` : ''}`,
+    `Bid: ${fmtNumber(v.bid, 2)}  Ask: ${fmtNumber(v.ask, 2)}  Mid: ${fmtNumber(v.mid, 2)}`,
+    warn(v.missingBid, 'alış'),
+    warn(v.missingAsk, 'satış'),
+    `Güncelleme: ${new Date(v.time).toLocaleTimeString('tr-TR')}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return (
+    <span className="indice-value num" title={tip}>
+      <b>{fmtNumber(v.last, 2)}</b>
+      <span className={`hide-narrow ${v.missingBid || v.missingAsk ? 'warn' : 'muted'}`}>
+        {fmtNumber(v.bid, 2)} / {fmtNumber(v.ask, 2)}
+      </span>
+    </span>
   )
 }

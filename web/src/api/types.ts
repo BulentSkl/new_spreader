@@ -279,3 +279,24 @@ export interface IndiceChangeResult {
   engineNotified: boolean
   warning: string | null
 }
+
+/**
+ * Engine'de hesaplanan endeks: Σ(fiyat × pay adedi) / divisor.
+ * missingBid/Ask > 0: o taraftaki bazı hisselerde fiyat yok, yedek fiyat (son işlem/referans) kullanıldı.
+ * valid = false: divisor tanımsız ya da orderbook'u bulunamayan bileşen var.
+ */
+export interface IndexValue {
+  name: string
+  last: number
+  bid: number
+  ask: number
+  mid: number
+  divisor: number
+  components: number
+  unresolved: number
+  missingBid: number
+  missingAsk: number
+  missingLast: number
+  valid: boolean
+  time: string
+}

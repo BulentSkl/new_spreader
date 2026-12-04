@@ -20,6 +20,8 @@ namespace SpreadGW.Pipe
         public event EventHandler<StopOrderUpdate> OnStopOrderChanged;
         public event EventHandler<LadderSnapshot> OnLadderSnapshot;
         public event EventHandler<LadderDelta> OnLadderDelta;
+        /// <summary>Endeks değeri; ikinci değer envelope zaman damgası (ms).</summary>
+        public event EventHandler<(IndexValue Value, long Timestamp)> OnIndexValue;
 
 
         private readonly string _socketPath;
@@ -273,6 +275,12 @@ namespace SpreadGW.Pipe
                         {
                             var delta = envelope.Content<LadderDelta>().Value;
                             OnLadderDelta?.Invoke(this, delta);
+                            break;
+                        }
+                    case MessageContent.IndexValue:
+                        {
+                            var iv = envelope.Content<IndexValue>().Value;
+                            OnIndexValue?.Invoke(this, (iv, envelope.Timestamp));
                             break;
                         }
                     default:
