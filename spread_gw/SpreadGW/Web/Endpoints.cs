@@ -190,6 +190,46 @@ public static class Endpoints
             return Results.Ok(new PairChangeResult(1, notified, warning));
         });
 
+        // ---------------- Admin: endeks bileşenleri ----------------
+        admin.MapGet("/indice-stocks", async (IndiceStocksAdmin ix) => Results.Ok(await ix.ListAsync()));
+
+        admin.MapPut("/indice-stocks", async (SaveIndiceStockRequest req, IndiceStocksAdmin ix) =>
+        {
+            var indice = IndiceStocksAdmin.NormCode(req.IndiceName);
+            var stock = IndiceStocksAdmin.NormCode(req.StockCode);
+            if (indice is null) return Results.BadRequest(new { error = "Geçersiz endeks adı." });
+            if (stock is null) return Results.BadRequest(new { error = "Geçersiz hisse kodu." });
+            if (req.Shares is not { } shares || shares < 0) return Results.BadRequest(new { error = "Pay adedi 0 veya pozitif olmalı." });
+            var (ok, row) = await ix.SaveAsync(req.Id, indice, stock, shares);
+            if (!ok) return Results.Conflict(new { error = $"{indice} / {stock} zaten tanımlı." });
+            return row is null ? Results.NotFound() : Results.Ok(row);
+        });
+
+        admin.MapPost("/indice-stocks/delete", async (DeleteIndiceStocksRequest req, IndiceStocksAdmin ix) =>
+        {
+            if (req.Ids is not { Count: > 0 } || req.Ids.Count > IndiceStocksAdmin.MaxImport)
+                return Results.BadRequest(new { error = "Geçersiz istek." });
+            return Results.Ok(new { count = await ix.DeleteAsync(req.Ids) });
+        });
+
+        admin.MapPost("/indice-stocks/import", async (ImportIndiceStocksRequest req, IndiceStocksAdmin ix) =>
+        {
+            if (req.Items is not { Count: > 0 } || req.Items.Count > IndiceStocksAdmin.MaxImport)
+                return Results.BadRequest(new { error = $"Dosyada 1–{IndiceStocksAdmin.MaxImport} kayıt olmalı." });
+            var map = new Dictionary<(string, string), long>();
+            for (int i = 0; i < req.Items.Count; i++)
+            {
+                var it = req.Items[i];
+                var indice = IndiceStocksAdmin.NormCode(it.IndiceName);
+                var stock = IndiceStocksAdmin.NormCode(it.StockCode);
+                if (indice is null || stock is null || it.Shares is not { } sh || sh < 0)
+                    return Results.BadRequest(new { error = $"{i + 1}. kayıt geçersiz." });
+                map[(indice, stock)] = sh;  // tekrar edende son değer geçerli
+            }
+            var items = map.Select(kv => (kv.Key.Item1, kv.Key.Item2, kv.Value)).ToList();
+            return Results.Ok(await ix.ImportAsync(items, req.ReplaceIndices));
+        });
+
         // ---------------- Sağlık ----------------
         api.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTime.Now }));
     }

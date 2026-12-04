@@ -248,3 +248,17 @@ export interface PairChangeResult {
   engineNotified: boolean
   warning: string | null
 }
+
+export interface IndiceStockRow {
+  id: number
+  indiceName: string
+  stockCode: string
+  shares: number
+}
+
+export interface ImportIndiceStocksResult {
+  inserted: number
+  updated: number
+  unchanged: number
+  deleted: number
+}

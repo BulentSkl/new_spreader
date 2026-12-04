@@ -181,6 +181,10 @@
 .settle-missing-row { display: flex; align-items: center; gap: 6px; }
 .settle-missing-row .sp-input { height: 24px; }
 .settle-grid { flex: 1; min-height: 120px; }
+.indice-add { gap: 6px; }
+.indice-preview { display: flex; flex-direction: column; gap: 8px; max-width: 520px; font-size: 13px; }
+.indice-errors { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+.form-grid label.indice-check { flex-direction: row; align-items: flex-start; gap: 8px; color: var(--sp-text); font-size: 13px; }
 .editable-cell { cursor: text; text-decoration: underline dotted var(--sp-text-dim); text-underline-offset: 3px; }
 .toast-title { font-weight: 600; }
 .toast-detail { color: var(--sp-text-muted); font-size: 12px; margin-top: 2px; }
