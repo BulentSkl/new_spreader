@@ -54,6 +54,7 @@ executable('spreadeng',
   sources: [
     'bots/RVTBot.cpp',
     'bots/FRABot.cpp',
+    'bots/IndexArbBot.cpp',
     'sp_common.cpp',
     'main.cpp',
     'logger/AsyncLogger.cpp',

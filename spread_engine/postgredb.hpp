@@ -97,6 +97,23 @@ struct execution_record
 };
 
 // Endeks tanımı (indices + indice_stocks). Divisor'ı tanımsız endeksler gelmez.
+struct bot_record
+{
+    int64_t id;
+    int64_t account_id;
+    std::string name, owner, status, parameters, report;
+};
+
+struct bot_execution_record
+{
+    std::string token;
+    int64_t orderbookid;
+    std::string symbol, side;
+    int64_t qty;
+    double price;
+    std::string matchid;
+};
+
 struct index_record
 {
     std::string name;
@@ -284,6 +301,88 @@ public:
         catch (const std::exception &e)
         {
             app_logger->error("getIndexDefinitions: {}", e.what());
+        }
+        return results;
+    }
+
+    // Verilen tipteki, iptal/bitmiş olmayan botlar (engine restart'ında geri kurulur)
+    std::vector<bot_record> getActiveBots(const std::string &bot_type, bool &ok)
+    {
+        std::vector<bot_record> results;
+        ok = false;
+        try
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            pqxx::work txn(*conn_);
+            pqxx::result result = txn.exec_params(
+                "SELECT bot_id, coalesce(account_id, 0), coalesce(bot_name, ''), coalesce(owner, ''), "
+                "       coalesce(status, ''), coalesce(parameters::text, '{}'), coalesce(report::text, '{}') "
+                "FROM bots WHERE bot_type = $1 AND coalesce(status, '') NOT IN ('canceled', 'done') "
+                "ORDER BY bot_id",
+                bot_type);
+            for (const auto &row : result)
+                results.push_back(bot_record{row[0].as<int64_t>(), row[1].as<int64_t>(), row[2].as<std::string>(),
+                                             row[3].as<std::string>(), row[4].as<std::string>(),
+                                             row[5].as<std::string>(), row[6].as<std::string>()});
+            txn.commit();
+            ok = true;
+        }
+        catch (const std::exception &e)
+        {
+            app_logger->error("getActiveBots: {}", e.what());
+        }
+        return results;
+    }
+
+    // Bir botun bütün gerçekleşmeleri (token öneki ile: ticketid ticket'larla aynı sayaçtan geliyor)
+    std::vector<bot_execution_record> getBotExecutions(int64_t bot_id, const std::string &token_prefix, bool &ok)
+    {
+        std::vector<bot_execution_record> results;
+        ok = false;
+        try
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            pqxx::work txn(*conn_);
+            pqxx::result result = txn.exec_params(
+                "SELECT coalesce(ordertoken, ''), coalesce(orderbookid, 0), coalesce(symbol, ''), coalesce(side, ''), "
+                "       coalesce(qty, 0), coalesce(price, 0)::float8, coalesce(matchid, '') "
+                "FROM bist_executions WHERE ticketid = $1 AND ordertoken LIKE $2 ORDER BY id",
+                bot_id, token_prefix + "%");
+            for (const auto &row : result)
+                results.push_back(bot_execution_record{row[0].as<std::string>(), row[1].as<int64_t>(),
+                                                       row[2].as<std::string>(), row[3].as<std::string>(),
+                                                       row[4].as<int64_t>(), row[5].as<double>(),
+                                                       row[6].as<std::string>()});
+            txn.commit();
+            ok = true;
+        }
+        catch (const std::exception &e)
+        {
+            app_logger->error("getBotExecutions: {}", e.what());
+        }
+        return results;
+    }
+
+    // Botun bugün gönderdiği emir token'ları (restart'ta token sayacı bunların üstünden devam eder)
+    std::vector<std::string> getBotOrderTokensToday(int64_t bot_id, const std::string &token_prefix)
+    {
+        std::vector<std::string> results;
+        try
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            pqxx::work txn(*conn_);
+            pqxx::result result = txn.exec_params(
+                "SELECT ordertoken FROM bist_orders WHERE ticketid = $1 AND ordertoken LIKE $2 "
+                "AND timestamp >= CURRENT_DATE",
+                bot_id, token_prefix + "%");
+            for (const auto &row : result)
+                if (!row[0].is_null())
+                    results.push_back(row[0].as<std::string>());
+            txn.commit();
+        }
+        catch (const std::exception &e)
+        {
+            app_logger->error("getBotOrderTokensToday: {}", e.what());
         }
         return results;
     }

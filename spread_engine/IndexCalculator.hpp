@@ -58,6 +58,14 @@ struct IndexSnapshot
     int missing_bid = 0, missing_ask = 0, missing_last = 0;
 };
 
+// Bot'lar için bileşen bilgisi (Components())
+struct IndexComponentInfo
+{
+    std::string code;
+    std::shared_ptr<OrderBook> book;
+    int64_t shares = 0;
+};
+
 class IndexCalculator : public IOrderBookObserver,
                         public IGatewaySerializable,
                         public std::enable_shared_from_this<IndexCalculator>
@@ -128,6 +136,7 @@ public:
                 by_book_[comps_[i].book->OrderBookID] = i;
             divisor_ = divisor;
             unresolved_ = static_cast<int>(unresolved.size());
+            ++config_version_;
 
             // Tohumlama: kitapların mevcut en iyi fiyatları (başka thread'in kitabını okuyoruz;
             // sonraki her değişiklik zaten NotifyOrderBookUpdate ile gelecek).
@@ -157,26 +166,73 @@ public:
     {
         if (change_type != 0)
             return;
+        {
+            std::lock_guard<SpinLock> lk(lock_);
+            auto it = by_book_.find(order_book_id);
+            if (it == by_book_.end())
+                return;
+            Component &c = comps_[it->second];
+            const uint32_t nb = c.book->RawBid(), na = c.book->RawAsk();
+            if (nb == c.bid && na == c.ask)
+                return;
+            c.bid = nb;
+            c.ask = na;
+            sum_bid_ -= c.cbid;
+            sum_ask_ -= c.cask;
+            missing_bid_ -= c.fb_bid;
+            missing_ask_ -= c.fb_ask;
+            UpdateSides(c);
+            sum_bid_ += c.cbid;
+            sum_ask_ += c.cask;
+            missing_bid_ += c.fb_bid;
+            missing_ask_ += c.fb_ask;
+            ++seq_;
+        }
+        NotifyListeners(order_book_id); // kilit dışında
+    }
+
+    // Bileşen bid/ask'i (dolayısıyla endeks bid/ask'i) değişince haber alacak dinleyici (bot).
+    // Bildirim, değişikliği yapan partition thread'inden ve endeks güncellendikten SONRA yapılır;
+    // dinleyici NotifyOrderBookUpdate(bileşen kitap id, 0) alır.
+    void AddListener(const std::shared_ptr<IOrderBookObserver> &l)
+    {
+        std::lock_guard<std::mutex> lk(listeners_mutex_);
+        auto cur = listeners_.load();
+        auto next = std::make_shared<Listeners>(cur ? *cur : Listeners{});
+        next->push_back(l);
+        listeners_.store(std::move(next));
+    }
+
+    void RemoveListener(const IOrderBookObserver *l)
+    {
+        std::lock_guard<std::mutex> lk(listeners_mutex_);
+        auto cur = listeners_.load();
+        if (!cur)
+            return;
+        auto next = std::make_shared<Listeners>();
+        for (auto &w : *cur)
+            if (auto sp = w.lock(); sp && sp.get() != l)
+                next->push_back(w);
+        listeners_.store(std::move(next));
+    }
+
+    // Bileşenler + divisor; version Configure'da artar (bot bileşen değişimini buradan anlar)
+    std::vector<IndexComponentInfo> Components(double &divisor, uint64_t &version) const
+    {
         std::lock_guard<SpinLock> lk(lock_);
-        auto it = by_book_.find(order_book_id);
-        if (it == by_book_.end())
-            return;
-        Component &c = comps_[it->second];
-        const uint32_t nb = c.book->RawBid(), na = c.book->RawAsk();
-        if (nb == c.bid && na == c.ask)
-            return;
-        c.bid = nb;
-        c.ask = na;
-        sum_bid_ -= c.cbid;
-        sum_ask_ -= c.cask;
-        missing_bid_ -= c.fb_bid;
-        missing_ask_ -= c.fb_ask;
-        UpdateSides(c);
-        sum_bid_ += c.cbid;
-        sum_ask_ += c.cask;
-        missing_bid_ += c.fb_bid;
-        missing_ask_ += c.fb_ask;
-        ++seq_;
+        std::vector<IndexComponentInfo> out;
+        out.reserve(comps_.size());
+        for (auto &c : comps_)
+            out.push_back({c.code, c.book, c.shares});
+        divisor = divisor_;
+        version = config_version_;
+        return out;
+    }
+
+    uint64_t ConfigVersion() const
+    {
+        std::lock_guard<SpinLock> lk(lock_);
+        return config_version_;
     }
 
     // Son işlem endeksini hesaplar; yedek fiyatların (son işlem) değişimini de bid/ask'e yansıtır.
@@ -293,6 +349,18 @@ private:
         }
     }
 
+    using Listeners = std::vector<std::weak_ptr<IOrderBookObserver>>;
+
+    void NotifyListeners(uint64_t order_book_id)
+    {
+        auto ls = listeners_.load(std::memory_order_acquire);
+        if (!ls)
+            return;
+        for (auto &w : *ls)
+            if (auto l = w.lock())
+                l->NotifyOrderBookUpdate(order_book_id, 0);
+    }
+
     double ToIndex(i128 sum) const
     {
         return divisor_ > 0 ? static_cast<double>(static_cast<long double>(sum) / 1e6L / divisor_) : 0.0;
@@ -334,6 +402,10 @@ private:
     i128 sum_bid_ = 0, sum_ask_ = 0, sum_last_ = 0;
     int missing_bid_ = 0, missing_ask_ = 0, missing_last_ = 0;
     uint64_t seq_ = 0;
+    uint64_t config_version_ = 0;
+
+    std::mutex listeners_mutex_; // yazanları sıraya koyar; okuma kilitsiz
+    std::atomic<std::shared_ptr<const Listeners>> listeners_;
 
     // Yalnızca ana döngü (IndexStore::Tick) kullanır
     uint64_t published_seq_ = ~0ull;

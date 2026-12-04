@@ -201,6 +201,20 @@ public:
     inline const Level &askLevelAt(int idx) const { return asks[idx]; }
     inline int64_t priceAtIndex(int idx) const    { return indexToPrice(idx); }
 
+    // Geçerli bir fiyatı n kademe kaydırır (n < 0: aşağı); sonuç taban–tavan aralığına
+    // sıkıştırılır. Fiyat merdivende değilse veya ladder kurulmadıysa -1.
+    // Yalnızca layout'u (init sonrası değişmez) okur: başka thread'den çağrılabilir.
+    inline int64_t shiftPrice(int64_t price, int n) const
+    {
+        if (!initialized || totalSize <= 0)
+            return -1;
+        int i = priceToIndex(price);
+        if (i < 0 || i >= totalSize || indexToPrice(i) != price)
+            return -1;
+        i = std::clamp(i + n, 0, totalSize - 1);
+        return indexToPrice(i);
+    }
+
     inline void clear()
     {
         for (auto &l : bids)

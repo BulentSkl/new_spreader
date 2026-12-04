@@ -11,7 +11,8 @@ enum class BotType
 {
     RVT = 1,
     FRA = 2,
-    STB = 3
+    STB = 3,
+    IDX = 4 // endeks arbitrajı (IndexArbBot)
 };
 struct BotStatusRequest {
     static constexpr const char* Cancel = "cancel";
@@ -53,6 +54,8 @@ public:
     virtual void HandleBookStateChanged(int64_t bookID, const std::string& newState) = 0;
     virtual void Start() = 0;
     virtual void Stop() = 0;
+    // Ana döngüden ~1 ms'de bir (zamanlayıcılar, yayın); varsayılan: bir şey yapmaz
+    virtual void Tick() {}
 };
 
 template <typename T, typename K>

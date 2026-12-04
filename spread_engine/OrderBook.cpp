@@ -29,6 +29,7 @@ OrderBook::OrderBook(const IMOrderBookDir &orderBookDir)
     DecimalInPrice = orderBookDir.NoDecimalInPrice;
     priceMultiplier = std::pow(10.0, DecimalInPrice);
     PartitionName = orderBookDir.PartitionName;
+    ExpireDate = orderBookDir.ExpireDate;
   
     buyOrders.reserve(50000);
     sellOrders.reserve(50000);
@@ -226,6 +227,12 @@ void OrderBook::SetCeiling()
 uint32_t OrderBook::GetCeiling() const
 {
     return raw_ceiling_price_;
+}
+
+uint32_t OrderBook::ShiftTicks(uint32_t raw_price, int n) const
+{
+    const int64_t p = ladder_.shiftPrice(raw_price, n);
+    return p > 0 ? static_cast<uint32_t>(p) : 0;
 }
 
 double OrderBook::GetCeilingDouble() const

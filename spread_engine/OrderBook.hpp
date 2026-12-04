@@ -73,6 +73,7 @@ public:
     int64_t AskSize = 0;
     int32_t ContractSize = 1;
     uint8_t ShortSellRestriction = 0;
+    uint32_t ExpireDate = 0; // vadeli/opsiyon: YYYYMMDD (ITCH OrderBookDirectory), payda 0
 
     double PriceMultiplier() const;
     double Bid() const;
@@ -131,6 +132,8 @@ public:
     void SaveTickSizesToDB();
 
     uint32_t GetCeiling() const;
+    // Ham fiyatı n kademe kaydırır (n < 0: aşağı), taban–tavan ile sınırlı; 0: ladder yok / fiyat geçersiz
+    uint32_t ShiftTicks(uint32_t raw_price, int n) const;
     double GetCeilingDouble() const;
 
     // Ladder delta streaming

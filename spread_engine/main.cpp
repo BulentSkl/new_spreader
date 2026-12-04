@@ -418,6 +418,10 @@ void main_loop_tick(uint64_t now_cycles, uint64_t &last_ts, uint64_t hz)
         ouch_cnt++;
         ms100_cnt++;
 
+        // Botlar: zamanlayıcılar, strateji değerlendirmesi, durum yayını
+        for (auto &bot : BotStore::Instance().GetAllBots())
+            bot->Tick();
+
         // Endeksler: son işlem değeri + değişenlerin gateway'e gönderimi
         static int index_cnt = 0;
         if (++index_cnt >= 250)
@@ -1245,6 +1249,8 @@ int main(int argc, char *argv[])
     // kalan ticket/emir/gerceklesme durumunu simdi geri kur ki borsanin
     // replay'i bos bir dunyaya dusmesin.
     RestoreManager::GetInstance().Load(price_limit_date);
+    // Endeks arbitraj botları: pozisyonlarıyla, durdurulmuş halde (kullanıcı onayı bekler)
+    IndexArbBot::RestoreAll();
 
     AccountManager::GetInstance().StartAllAccounts();
 
