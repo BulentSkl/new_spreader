@@ -1,5 +1,6 @@
 import * as signalR from '@microsoft/signalr'
 import type {
+  BotJob,
   CommandResult,
   IndexValue,
   LadderDelta,
@@ -28,7 +29,7 @@ export interface ServerEvents {
   symbolPositions: SymbolPosition[]
   positionsReloaded: number
   margin: Margin
-  job: unknown
+  job: BotJob
   stopOrder: StopOrder
   backOfficePositions: { accountId: number; market: string; items: unknown[] }
   ladderSnapshot: LadderSnapshot

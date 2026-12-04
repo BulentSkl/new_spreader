@@ -9,6 +9,7 @@ import { AccSummary } from '../panels/AccSummary'
 import { PairList } from '../panels/PairList'
 import { SettleDates } from '../panels/SettleDates'
 import { IndiceStocks } from '../panels/IndiceStocks'
+import { IndexArb } from '../panels/IndexArb'
 
 export interface PanelDef {
   /** dockview component id; layout JSON'una yazılır — değiştirilmemeli */
@@ -44,6 +45,7 @@ export const PANELS: PanelDef[] = [
   { id: 'Positions', title: 'Positions', category: 'Pozisyon', component: Positions, multi: true, minimumWidth: 360 },
   { id: 'AccSummary', title: 'Account Summary', category: 'Pozisyon', component: AccSummary, multi: false, minimumWidth: 260 },
 
+  { id: 'IndexArb', title: 'Index Arb', category: 'Bot', component: IndexArb, multi: false, minimumWidth: 520, minimumHeight: 240 },
   { id: 'BotJobs', title: 'Bots / Jobs', category: 'Bot', multi: false, ...ph(5) },
   { id: 'FRABots', title: 'FRA Bots', category: 'Bot', multi: false, ...ph(5) },
   { id: 'RVTRatios', title: 'RVT Ratios', category: 'Bot', multi: false, ...ph(5) },

@@ -300,3 +300,99 @@ export interface IndexValue {
   valid: boolean
   time: string
 }
+
+// ---------------- Botlar ----------------
+
+/** Engine'deki bir bot (canlı 'job' olayı ve /api/accounts/{id}/bots aynı biçimde). */
+export interface BotJob {
+  jobID: number
+  jobType: string
+  accountID: number
+  jobName: string | null
+  owner: string | null
+  /** running | paused | stopped | canceled | done */
+  status: string | null
+  /** JSON metni */
+  parameters: string | null
+  /** JSON metni */
+  report: string | null
+  createTime?: string | null
+}
+
+/** Endeks arbitraj botu parametreleri (spread_engine/bots/parameters/idx_parameter.hpp) */
+export interface IdxParams {
+  index: string
+  future: string
+  open_basis: number
+  close_basis: number
+  max_contracts: number
+  batch_contracts: number
+  ticks: number
+  close_only: boolean
+  close_only_days: number
+  dry_run: boolean
+  multiplier: number
+  max_retries: number
+  retry_delay_ms: number
+  batch_interval_ms: number
+}
+
+export interface IdxPosition {
+  qty: number
+  avg: number
+  realized: number
+}
+
+/** Endeks arbitraj botu raporu (IndexArbBot::ReportLocked) */
+export interface IdxReport {
+  reason: string
+  dry_run: boolean
+  open_contracts: number
+  fut: IdxPosition & { symbol: string }
+  stocks: (IdxPosition & { code: string; book_id: number; shares: number; bid?: number })[]
+  basket_cost: number
+  realized_pnl: number
+  unrealized_pnl?: number | null
+  basis_open: number | null
+  basis_close: number | null
+  index_bid: number
+  index_ask: number
+  fut_bid: number
+  fut_ask: number
+  divisor: number
+  close_only: boolean
+  expire_date: number
+  days_to_expiry: number | null
+  fut_continuous: boolean
+  plan: {
+    open: boolean
+    contracts: number
+    fut_target: number
+    rounds: number
+    basis: number
+    targets: Record<string, number>
+  } | null
+  inflight: number
+  batches_open: number
+  batches_close: number
+  updated: number
+}
+
+export interface BotExecution {
+  id: number
+  orderToken: string | null
+  orderbookId: number
+  symbol: string | null
+  side: string | null
+  market: string | null
+  qty: number
+  price: number
+  matchId: string | null
+  time: string | null
+}
+
+export interface IndexComponents {
+  name: string
+  divisor: number | null
+  stocks: { code: string; shares: number }[]
+}

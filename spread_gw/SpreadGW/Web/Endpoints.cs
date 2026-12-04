@@ -77,6 +77,15 @@ public static class Endpoints
 
         market.MapGet("/indices", (WebBridge bridge) => Results.Ok(bridge.IndexValues()));
 
+        // Endeks bileşenleri + divisor (endeks arbitraj hesaplayıcısı)
+        market.MapGet("/indices/{name}/components", async (string name, BotsQuery q) =>
+        {
+            var n = IndiceStocksAdmin.NormCode(name);
+            if (n is null) return Results.BadRequest(new { error = "Geçersiz endeks adı." });
+            var dto = await q.IndexComponentsAsync(n);
+            return dto is null ? Results.NotFound() : Results.Ok(dto);
+        });
+
         market.MapGet("/symbols", (IServiceProvider sp) =>
             Results.Ok(sp.GetService<Gateway>()?.GetSymbols().OrderBy(s => s.Code) ?? Enumerable.Empty<SymbolDto>()));
 
@@ -99,6 +108,20 @@ public static class Endpoints
                 margins = snap?.Margins ?? [],
                 stopOrders = stops,
             });
+        });
+
+        // ---------------- Botlar ----------------
+        accounts.MapGet("/{id:long}/bots", async (long id, string? type, ClaimsPrincipal u, WebDb db, BotsQuery q) =>
+        {
+            if (!await db.UserHasAccountAsync(u.GetUserId(), id)) return Results.Forbid();
+            return Results.Ok(await q.ListAsync(id, string.IsNullOrWhiteSpace(type) ? null : type.Trim().ToUpperInvariant()));
+        });
+
+        accounts.MapGet("/{id:long}/bots/{botId:long}/executions", async (long id, long botId, ClaimsPrincipal u, WebDb db, BotsQuery q) =>
+        {
+            if (!await db.UserHasAccountAsync(u.GetUserId(), id)) return Results.Forbid();
+            if (await q.BotAccountAsync(botId) != id) return Results.NotFound();
+            return Results.Ok(await q.ExecutionsAsync(id, botId));
         });
 
         // ---------------- Kullanıcı ayarları ----------------

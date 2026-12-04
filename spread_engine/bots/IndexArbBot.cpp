@@ -864,7 +864,17 @@ nlohmann::json IndexArbBot::ReportLocked() const
     r["open_contracts"] = -fut_.qty;
     r["fut"] = {{"symbol", params_.future}, {"qty", fut_.qty}, {"avg", fut_.avg}, {"realized", fut_.realized}};
 
-    double realized = fut_.realized, cost = 0;
+    // Gerçekleşmemiş K/Z: pozisyonu şu an kapatma fiyatıyla (vadeli short → ask, hisse long → bid)
+    double realized = fut_.realized, cost = 0, unrealized = 0;
+    bool unrealized_ok = true;
+    if (fut_.qty != 0)
+    {
+        const double mark = fut_.qty < 0 ? last_fut_ask_ : last_fut_bid_;
+        if (mark > 0)
+            unrealized += static_cast<double>(fut_.qty) * (mark - fut_.avg) * params_.multiplier;
+        else
+            unrealized_ok = false;
+    }
     auto stocks = nlohmann::json::array();
     std::vector<const Stock *> sorted;
     for (const auto &[_, s] : stocks_)
@@ -874,6 +884,15 @@ nlohmann::json IndexArbBot::ReportLocked() const
     {
         realized += s->pos.realized;
         cost += static_cast<double>(s->pos.qty) * s->pos.avg;
+        const uint32_t bid_raw = s->book ? s->book->RawBid() : 0;
+        const double bid = bid_raw ? s->book->ToDouble(bid_raw) : 0;
+        if (s->pos.qty != 0)
+        {
+            if (bid > 0)
+                unrealized += static_cast<double>(s->pos.qty) * (bid - s->pos.avg);
+            else
+                unrealized_ok = false;
+        }
         if (s->pos.qty == 0 && s->pos.realized == 0 && !(plan_ && plan_->stock_target.contains(s->book_id)))
             continue;
         stocks.push_back({{"code", s->code},
@@ -881,11 +900,14 @@ nlohmann::json IndexArbBot::ReportLocked() const
                           {"qty", s->pos.qty},
                           {"avg", s->pos.avg},
                           {"realized", s->pos.realized},
-                          {"shares", s->shares}});
+                          {"shares", s->shares},
+                          {"bid", bid}});
     }
     r["stocks"] = std::move(stocks);
     r["basket_cost"] = cost;
     r["realized_pnl"] = realized;
+    // Bir bacakta fiyat yoksa null (yanıltıcı değer gösterilmesin)
+    r["unrealized_pnl"] = unrealized_ok ? nlohmann::json(unrealized) : nlohmann::json(nullptr);
 
     r["basis_open"] = NumOrNull(last_open_basis_);
     r["basis_close"] = NumOrNull(last_close_basis_);

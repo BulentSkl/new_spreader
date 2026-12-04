@@ -232,3 +232,33 @@
 .kpi-label { font-size: 11px; color: var(--sp-text-dim); text-transform: uppercase; letter-spacing: .05em; }
 .kpi-value { font-size: 18px; font-weight: 600; margin-top: 4px; text-align: right; }
 .ticket-entry .sp-input.num { text-align: right; }
+
+/* ---------- Endeks arbitraj ---------- */
+.idx-body { display: flex; flex-direction: column; }
+.idx-list { flex: 1 1 45%; min-height: 100px; border-bottom: 1px solid var(--sp-border); }
+.idx-detail { flex: 1 1 55%; min-height: 140px; display: flex; flex-direction: column; }
+.idx-detail-head { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--sp-border); }
+.idx-detail-head .sp-btn { height: 24px; }
+.idx-detail-grid { flex: 1; min-height: 0; }
+.idx-status { display: inline-flex; align-items: center; gap: 4px; }
+.idx-kv { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 10px; font-size: 12px; color: var(--sp-text-muted); }
+.idx-kv b { color: var(--sp-text); font-weight: 600; }
+.idx-kv .sp-badge { margin-left: 6px; }
+.dialog.idx-dialog { width: 900px; max-height: calc(100vh - 32px); }
+.idx-dialog-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; overflow: auto; }
+@media (max-width: 860px) { .idx-dialog-body { grid-template-columns: 1fr; } }
+.idx-form { grid-template-columns: 1fr 1fr; align-content: start; }
+.idx-form .sp-input { height: 28px; }
+.idx-form .span2 { grid-column: span 2; }
+.form-grid label.idx-check { flex-direction: row; align-items: center; gap: 8px; color: var(--sp-text); font-size: 12px; }
+.idx-calc { display: flex; flex-direction: column; gap: 6px; min-height: 0; border-left: 1px solid var(--sp-border); padding-left: 16px; }
+.idx-calc .idx-kv { padding: 0; }
+.idx-calc-head { display: flex; align-items: center; gap: 12px; height: 28px; }
+.idx-calc-input { display: flex; align-items: center; gap: 8px; }
+.idx-calc-input .sp-input { height: 28px; width: 160px; text-align: right; }
+.idx-calc-table { flex: 1; min-height: 120px; max-height: 340px; overflow: auto; border: 1px solid var(--sp-border); border-radius: var(--sp-radius); }
+.idx-calc-table table { width: 100%; border-collapse: collapse; font-family: var(--sp-font-mono); font-size: 12px; }
+.idx-calc-table th { position: sticky; top: 0; background: var(--sp-surface-2); color: var(--sp-text-muted); font-weight: 500; text-align: right; padding: 4px 8px; }
+.idx-calc-table td { text-align: right; padding: 3px 8px; border-top: 1px solid var(--sp-border); }
+.idx-calc-table th:first-child, .idx-calc-table td:first-child { text-align: left; }
+.placeholder.warn { color: var(--sp-warn); }
