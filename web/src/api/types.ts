@@ -261,4 +261,21 @@ export interface ImportIndiceStocksResult {
   updated: number
   unchanged: number
   deleted: number
+  engineNotified: boolean
+  warning: string | null
+}
+
+/** Endeks tanımı; divisor tanımsızsa engine endeksi hesaplamaz */
+export interface IndiceRow {
+  indiceName: string
+  divisor: number | null
+  updatedAt: string | null
+  updatedBy: string | null
+  stocks: number
+}
+
+export interface IndiceChangeResult {
+  count: number
+  engineNotified: boolean
+  warning: string | null
 }

@@ -190,10 +190,11 @@ public static class Endpoints
             return Results.Ok(new PairChangeResult(1, notified, warning));
         });
 
-        // ---------------- Admin: endeks bileşenleri ----------------
-        admin.MapGet("/indice-stocks", async (IndiceStocksAdmin ix) => Results.Ok(await ix.ListAsync()));
+        // ---------------- Admin: endeks tanımları ve bileşenleri ----------------
+        admin.MapGet("/indice-stocks", async (IndiceStocksAdmin ix) =>
+            Results.Ok(new { stocks = await ix.ListAsync(), indices = await ix.ListIndicesAsync() }));
 
-        admin.MapPut("/indice-stocks", async (SaveIndiceStockRequest req, IndiceStocksAdmin ix) =>
+        admin.MapPut("/indice-stocks", async (SaveIndiceStockRequest req, IndiceStocksAdmin ix, ClaimsPrincipal u) =>
         {
             var indice = IndiceStocksAdmin.NormCode(req.IndiceName);
             var stock = IndiceStocksAdmin.NormCode(req.StockCode);
@@ -202,17 +203,21 @@ public static class Endpoints
             if (req.Shares is not { } shares || shares < 0) return Results.BadRequest(new { error = "Pay adedi 0 veya pozitif olmalı." });
             var (ok, row) = await ix.SaveAsync(req.Id, indice, stock, shares);
             if (!ok) return Results.Conflict(new { error = $"{indice} / {stock} zaten tanımlı." });
-            return row is null ? Results.NotFound() : Results.Ok(row);
+            if (row is null) return Results.NotFound();
+            var (notified, warning) = await ix.NotifyEngineAsync(u.Identity!.Name!);
+            return Results.Ok(new IndiceChangeResult(1, notified, warning));
         });
 
-        admin.MapPost("/indice-stocks/delete", async (DeleteIndiceStocksRequest req, IndiceStocksAdmin ix) =>
+        admin.MapPost("/indice-stocks/delete", async (DeleteIndiceStocksRequest req, IndiceStocksAdmin ix, ClaimsPrincipal u) =>
         {
             if (req.Ids is not { Count: > 0 } || req.Ids.Count > IndiceStocksAdmin.MaxImport)
                 return Results.BadRequest(new { error = "Geçersiz istek." });
-            return Results.Ok(new { count = await ix.DeleteAsync(req.Ids) });
+            var n = await ix.DeleteAsync(req.Ids);
+            var (notified, warning) = n > 0 ? await ix.NotifyEngineAsync(u.Identity!.Name!) : (false, null);
+            return Results.Ok(new IndiceChangeResult(n, notified, warning));
         });
 
-        admin.MapPost("/indice-stocks/import", async (ImportIndiceStocksRequest req, IndiceStocksAdmin ix) =>
+        admin.MapPost("/indice-stocks/import", async (ImportIndiceStocksRequest req, IndiceStocksAdmin ix, ClaimsPrincipal u) =>
         {
             if (req.Items is not { Count: > 0 } || req.Items.Count > IndiceStocksAdmin.MaxImport)
                 return Results.BadRequest(new { error = $"Dosyada 1–{IndiceStocksAdmin.MaxImport} kayıt olmalı." });
@@ -227,7 +232,28 @@ public static class Endpoints
                 map[(indice, stock)] = sh;  // tekrar edende son değer geçerli
             }
             var items = map.Select(kv => (kv.Key.Item1, kv.Key.Item2, kv.Value)).ToList();
-            return Results.Ok(await ix.ImportAsync(items, req.ReplaceIndices));
+            var r = await ix.ImportAsync(items, req.ReplaceIndices);
+            if (r.Inserted + r.Updated + r.Deleted == 0) return Results.Ok(r);
+            var (notified, warning) = await ix.NotifyEngineAsync(u.Identity!.Name!);
+            return Results.Ok(r with { EngineNotified = notified, Warning = warning });
+        });
+
+        admin.MapPut("/indices", async (SaveIndiceRequest req, IndiceStocksAdmin ix, ClaimsPrincipal u) =>
+        {
+            var indice = IndiceStocksAdmin.NormCode(req.IndiceName);
+            if (indice is null) return Results.BadRequest(new { error = "Geçersiz endeks adı." });
+            if (req.Divisor is not { } d || d <= 0) return Results.BadRequest(new { error = "Divisor pozitif olmalı." });
+            await ix.SaveDivisorAsync(indice, d, u.Identity!.Name!);
+            var (notified, warning) = await ix.NotifyEngineAsync(u.Identity!.Name!);
+            return Results.Ok(new IndiceChangeResult(1, notified, warning));
+        });
+
+        admin.MapDelete("/indices/{name}", async (string name, IndiceStocksAdmin ix, ClaimsPrincipal u) =>
+        {
+            var indice = IndiceStocksAdmin.NormCode(name);
+            if (indice is null || !await ix.DeleteIndiceAsync(indice)) return Results.NotFound();
+            var (notified, warning) = await ix.NotifyEngineAsync(u.Identity!.Name!);
+            return Results.Ok(new IndiceChangeResult(1, notified, warning));
         });
 
         // ---------------- Sağlık ----------------

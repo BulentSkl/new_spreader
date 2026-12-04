@@ -15,9 +15,17 @@ public sealed record ImportIndiceStockItem(string? IndiceName, string? StockCode
 /// <param name="ReplaceIndices">true: dosyada geçen endekslerde, dosyada olmayan hisseler silinir.</param>
 public sealed record ImportIndiceStocksRequest(List<ImportIndiceStockItem>? Items, bool ReplaceIndices);
 
-public sealed record ImportIndiceStocksResult(int Inserted, int Updated, int Unchanged, int Deleted);
+public sealed record ImportIndiceStocksResult(int Inserted, int Updated, int Unchanged, int Deleted, bool EngineNotified, string? Warning);
 
-public sealed partial class IndiceStocksAdmin(NpgsqlDataSource ds, ILogger<IndiceStocksAdmin> log)
+/// <summary>Endeks tanımı (indices). Divisor tanımsızsa engine endeksi hesaplamaz.</summary>
+public sealed record IndiceRow(string IndiceName, decimal? Divisor, DateTime? UpdatedAt, string? UpdatedBy, int Stocks);
+
+public sealed record SaveIndiceRequest(string? IndiceName, decimal? Divisor);
+
+/// <summary>Değişiklik sonucu: engine'e reload_indices bildirildi mi.</summary>
+public sealed record IndiceChangeResult(int Count, bool EngineNotified, string? Warning);
+
+public sealed partial class IndiceStocksAdmin(NpgsqlDataSource ds, IServiceProvider sp, ILogger<IndiceStocksAdmin> log)
 {
     public const int MaxImport = 20_000;
 
@@ -34,7 +42,7 @@ public sealed partial class IndiceStocksAdmin(NpgsqlDataSource ds, ILogger<Indic
     private Task? _schema;
     private readonly Lock _schemaLock = new();
 
-    /// <summary>(indice_name, stock_code) tekilliği: tabloda yalnızca PK vardı, unique index bir kere eklenir.</summary>
+    /// <summary>indices tablosu ve (indice_name, stock_code) tekilliği (tabloda yalnızca PK vardı) bir kere kurulur.</summary>
     private Task EnsureSchemaAsync()
     {
         lock (_schemaLock)
@@ -47,6 +55,14 @@ public sealed partial class IndiceStocksAdmin(NpgsqlDataSource ds, ILogger<Indic
     private async Task CreateIndexAsync()
     {
         await using var conn = await ds.OpenConnectionAsync();
+        await using (var tbl = new NpgsqlCommand(@"
+            CREATE TABLE IF NOT EXISTS indices (
+                indice_name text PRIMARY KEY,
+                divisor     numeric NULL CHECK (divisor > 0),
+                updated_at  timestamptz NULL,
+                updated_by  text NULL)", conn))
+            await tbl.ExecuteNonQueryAsync();
+
         await using (var chk = new NpgsqlCommand(
             "SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'indice_stocks_name_code_uq'", conn))
             if (await chk.ExecuteScalarAsync() is not null) return;
@@ -151,6 +167,65 @@ public sealed partial class IndiceStocksAdmin(NpgsqlDataSource ds, ILogger<Indic
         }
 
         await tx.CommitAsync();
-        return new ImportIndiceStocksResult(inserted, updated, items.Count - inserted - updated, deleted);
+        return new ImportIndiceStocksResult(inserted, updated, items.Count - inserted - updated, deleted, false, null);
+    }
+
+    // ---------------- Endeks tanımları (divisor) ----------------
+
+    /// <summary>indices kayıtları + bileşeni olup tanımı olmayan endeksler (divisor null).</summary>
+    public async Task<List<IndiceRow>> ListIndicesAsync()
+    {
+        await EnsureSchemaAsync();
+        var list = new List<IndiceRow>();
+        await using var cmd = ds.CreateCommand(@"
+            SELECT n.indice_name, i.divisor, i.updated_at, i.updated_by,
+                   (SELECT count(*) FROM indice_stocks s WHERE s.indice_name = n.indice_name)::int
+            FROM (SELECT indice_name FROM indices UNION
+                  SELECT DISTINCT indice_name FROM indice_stocks WHERE indice_name IS NOT NULL) n
+            LEFT JOIN indices i ON i.indice_name = n.indice_name
+            ORDER BY 1");
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            list.Add(new IndiceRow(r.GetString(0), r.IsDBNull(1) ? null : r.GetDecimal(1),
+                r.IsDBNull(2) ? null : r.GetDateTime(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetInt32(4)));
+        return list;
+    }
+
+    public async Task SaveDivisorAsync(string indice, decimal divisor, string user)
+    {
+        await EnsureSchemaAsync();
+        await using var cmd = ds.CreateCommand(@"
+            INSERT INTO indices (indice_name, divisor, updated_at, updated_by) VALUES (@n, @d, now(), @u)
+            ON CONFLICT (indice_name) DO UPDATE SET divisor = EXCLUDED.divisor, updated_at = now(), updated_by = EXCLUDED.updated_by");
+        cmd.Parameters.AddWithValue("n", indice);
+        cmd.Parameters.AddWithValue("d", divisor);
+        cmd.Parameters.AddWithValue("u", user);
+        await cmd.ExecuteNonQueryAsync();
+        log.LogInformation("Endeks divisor: {Indice} = {Divisor} ({User})", indice, divisor, user);
+    }
+
+    /// <summary>Endeks tanımını siler (bileşenler kalır; divisor tanımsız olur).</summary>
+    public async Task<bool> DeleteIndiceAsync(string indice)
+    {
+        await EnsureSchemaAsync();
+        await using var cmd = ds.CreateCommand("DELETE FROM indices WHERE indice_name = @n");
+        cmd.Parameters.AddWithValue("n", indice);
+        return await cmd.ExecuteNonQueryAsync() > 0;
+    }
+
+    /// <summary>Engine endeks tanımlarını (bileşenler + divisor) DB'den yeniden yüklesin.</summary>
+    public async Task<(bool notified, string? warning)> NotifyEngineAsync(string user)
+    {
+        bool notified = false;
+        string? warning = null;
+        if (sp.GetService<Gateway>() is { } gw)
+        {
+            var r = await gw.ReloadIndicesAsync();
+            notified = r.Ok;
+            if (!r.Ok) warning = r.Error;
+        }
+        else warning = "Gateway kapalı: engine'e bildirilmedi.";
+        log.LogInformation("Endeks tanımları değişti ({User}); engine bildirildi: {Notified}", user, notified);
+        return (notified, warning);
     }
 }

@@ -182,6 +182,10 @@
 .settle-missing-row .sp-input { height: 24px; }
 .settle-grid { flex: 1; min-height: 120px; }
 .indice-add { gap: 6px; }
+.indice-defs { flex: none; display: flex; flex-direction: column; border-bottom: 1px solid var(--sp-border); }
+.indice-def { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; }
+.indice-def + .indice-def { border-top: 1px solid var(--sp-border); }
+.indice-def .sp-input { height: 24px; }
 .indice-preview { display: flex; flex-direction: column; gap: 8px; max-width: 520px; font-size: 13px; }
 .indice-errors { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
 .form-grid label.indice-check { flex-direction: row; align-items: flex-start; gap: 8px; color: var(--sp-text); font-size: 13px; }

@@ -850,6 +850,10 @@ namespace SpreadGW
             return Result(await _engine.GenericMsgAsync("reload_pairs", ""));
         }
 
+        /// <summary>Engine endeks tanımlarını (indices + indice_stocks) DB'den yeniden yükler (admin).</summary>
+        public async Task<CommandResult> ReloadIndicesAsync() =>
+            Result(await _engine.GenericMsgAsync("reload_indices", ""));
+
         /// <summary>Aracı kurum web servisine yeniden login.</summary>
         public CommandResult BrokerLogin(long accountId)
         {
