@@ -77,6 +77,10 @@ public static class Endpoints
 
         market.MapGet("/indices", (WebBridge bridge) => Results.Ok(bridge.IndexValues()));
 
+        // Kademe tablosu (ladder fiyat ızgarası)
+        market.MapGet("/symbols/{id:long}/ticks", async (long id, MarketQuery q) =>
+            id is > 0 and <= int.MaxValue ? Results.Ok(await q.TickSizesAsync(id)) : Results.BadRequest());
+
         // Endeks bileşenleri + divisor (endeks arbitraj hesaplayıcısı)
         market.MapGet("/indices/{name}/components", async (string name, BotsQuery q) =>
         {
