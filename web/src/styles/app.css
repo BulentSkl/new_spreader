@@ -389,3 +389,9 @@
 .ld-center { position: relative; overflow: hidden; }
 .ld-pause { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--sp-warn); }
 .ld-drag-hint { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); padding: 4px 10px; border-radius: var(--sp-radius); background: var(--dl); border: 1px solid var(--sp-accent); font-variant-numeric: tabular-nums; font-size: 12px; pointer-events: none; z-index: 10; box-shadow: var(--sp-shadow); }
+.cols-item { cursor: pointer; }
+.cols-item input { margin: 0; }
+/* Index Arb bot formu: sayılar sağa dayalı, açıklamalı alanlar (C7) */
+.idx-form .sp-input.num { text-align: right; }
+.idx-field[title] { cursor: help; }
+.idx-field input, .idx-field select { cursor: auto; }

@@ -4,6 +4,7 @@ import type { IDockviewPanelProps } from 'dockview-react'
 import { AgGridReact } from 'ag-grid-react'
 import type { ColDef, ColumnState, GridApi, ICellRendererParams, ValueFormatterParams } from 'ag-grid-community'
 import { gridTheme } from './agTheme'
+import { ColumnsMenu } from '../components/ColumnsMenu'
 import { DONE_TICKET, isOrderDone, useSelectedAccountData } from '../stores/account'
 import { useMarket } from '../stores/market'
 import { commands } from '../api/commands'
@@ -282,6 +283,7 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
           ))}
         </div>
         <div style={{ flex: 1 }} />
+        <ColumnsMenu key={tab} grid={() => gridRef.current} onChange={saveCols} />
         <label className="check hide-narrow">
           <input
             type="checkbox"

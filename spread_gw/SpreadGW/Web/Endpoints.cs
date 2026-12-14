@@ -77,6 +77,15 @@ public static class Endpoints
 
         market.MapGet("/indices", (WebBridge bridge) => Results.Ok(bridge.IndexValues()));
 
+        // Pair numarasından sembol (aktif listede olmayan pair'lerin pozisyonları için): ?ids=1241,1242
+        market.MapGet("/pairs/lookup", async (string? ids, MarketQuery q) =>
+        {
+            var list = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => long.TryParse(x, out var v) ? v : 0).Where(v => v > 0).Distinct().ToArray();
+            if (list.Length is 0 or > 500) return Results.BadRequest();
+            return Results.Ok(await q.PairNamesAsync(list));
+        });
+
         // Kademe tablosu (ladder fiyat ızgarası)
         market.MapGet("/symbols/{id:long}/ticks", async (long id, MarketQuery q) =>
             id is > 0 and <= int.MaxValue ? Results.Ok(await q.TickSizesAsync(id)) : Results.BadRequest());

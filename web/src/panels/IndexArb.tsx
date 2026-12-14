@@ -48,6 +48,37 @@ interface BotRow {
 }
 
 const fmt = (digits: number) => (p: ValueFormatterParams) => fmtNumber(p.value, digits)
+/** Form sayısı: binlik virgül, ondalık nokta (1,234.50). "0,5" gibi virgül-ondalık yazımı da kabul eder. */
+function parseFormNumber(v: string): number {
+  const t = v.trim().replace(/\s/g, '')
+  if (!t) return NaN
+  const norm = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.')
+  const n = Number(norm)
+  return Number.isFinite(n) ? n : NaN
+}
+const formFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 })
+const fmtForm = (n: number) => formFmt.format(n)
+
+/** Bot formu alan açıklamaları: kutunun üstüne gelince görünür (C7) */
+const FIELD_HELP: Record<string, string> = {
+  name: 'Botun listede görünecek adı. Oluşturulduktan sonra değiştirilemez.',
+  index: 'Arbitrajı yapılacak endeks (ör. XU030). Hisse sepeti bu endeksin bileşenlerinden ve divisor tanımından hesaplanır.',
+  future: 'Short açılacak vadeli endeks kontratı. Her bot tek bir vadeyle çalışır.',
+  open_basis: 'Açılış eşiği (puan): vadeli alış − endeks satış ≥ bu değer olunca bir parti açılır (vadeli satış + hisse sepeti alışı).',
+  close_basis: 'Kapanış eşiği (puan): vadeli satış − endeks alış ≤ bu değer olunca bir parti kapanır (vadeli alış + hisselerden orantılı satış).',
+  max_contracts: 'Bot en fazla bu kadar vadeli kontrat açık pozisyon taşır.',
+  batch_contracts: 'Tek seferde (bir partide) açılıp kapanacak kontrat sayısı. Maks. kontrattan büyük olamaz.',
+  ticks: 'Emirler aktif fiyattan bu kadar fiyat kademesi öteye IOC olarak gönderilir (tavan/taban ile sınırlı). Büyüdükçe dolma ihtimali artar, maliyet de artar.',
+  multiplier: 'Kontrat çarpanı: 1 kontrat = çarpan × endeks değeri. Vadeli seçilince kontrattan otomatik gelir.',
+  close_only_days: 'Vadeye bu kadar iş günü (veya daha az) kala bot yeni pozisyon açmaz, yalnızca kapatır.',
+  max_retries: 'Bir partide dolmayan bacaklar için en fazla kaç tur yeniden emir gönderileceği. Bu turlarda tamamlanamazsa bot duraklar.',
+  retry_delay_ms: 'Yeniden deneme turları arasında beklenecek süre (milisaniye).',
+  batch_interval_ms: 'Bir parti tamamlandıktan sonra yenisi için beklenecek süre (milisaniye).',
+  close_only: 'İşaretliyse bot yeni pozisyon açmaz; yalnızca kapanış eşiği gelince eldeki pozisyonu kapatır.',
+  dry_run: 'Deneme modu: borsaya emir gönderilmez, dolumlar anlık alış/satış fiyatından simüle edilir.',
+  start_now: 'İşaretliyse bot kaydedilir kaydedilmez çalışmaya başlar; değilse duraklatılmış olarak oluşturulur.',
+}
+
 const plClass = (p: { value: number | null | undefined }) => (p.value == null ? 'num' : p.value >= 0 ? 'num cell-up' : 'num cell-down')
 
 const STATUS_TEXT: Record<string, string> = { running: 'Çalışıyor', paused: 'Durdu', stopped: 'Durdu', done: 'Bitti', canceled: 'İptal' }
@@ -578,18 +609,21 @@ function BotDialog({
 
   const setNum = (k: NumField, v: string) => {
     setText((t) => ({ ...t, [k]: v }))
-    const n = Number(v.replace(',', '.'))
-    setP((o) => ({ ...o, [k]: v.trim() === '' || !Number.isFinite(n) ? NaN : n }))
+    const n = parseFormNumber(v)
+    setP((o) => ({ ...o, [k]: n }))
   }
-  const numInput = (k: NumField, label: string, opts: { title?: string; disabled?: boolean; step?: string } = {}) => (
-    <label title={opts.title}>
+  // Odak dışındayken binlik ayırıcılı gösterilir (1,234.50), yazarken girilen metin korunur (C7)
+  const numInput = (k: NumField, label: string, opts: { disabled?: boolean } = {}) => (
+    <label title={FIELD_HELP[k]} className="idx-field">
       {label}
       <input
         className="sp-input num"
         inputMode="decimal"
         disabled={opts.disabled}
-        value={text[k] ?? (Number.isFinite(p[k]) ? String(p[k]) : '')}
+        title={FIELD_HELP[k]}
+        value={text[k] ?? (Number.isFinite(p[k]) ? fmtForm(p[k]) : '')}
         onChange={(e) => setNum(k, e.target.value)}
+        onBlur={() => setText((t) => ({ ...t, [k]: undefined }))}
       />
     </label>
   )
@@ -616,11 +650,11 @@ function BotDialog({
         <h3>{edit ? `Botu düzenle — ${edit.name}` : 'Yeni endeks arbitraj botu'}</h3>
         <div className="idx-dialog-body">
           <div className="form-grid idx-form">
-            <label className="span2">
+            <label className="span2 idx-field" title={FIELD_HELP.name}>
               Bot adı
               <input className="sp-input" value={name} disabled={!!edit} title={edit ? 'Bot adı sonradan değiştirilemez' : ''} onChange={(e) => setName(e.target.value)} autoFocus />
             </label>
-            <label>
+            <label className="idx-field" title={FIELD_HELP.index}>
               Endeks
               <input
                 className="sp-input"
@@ -629,7 +663,7 @@ function BotDialog({
                 onChange={(e) => setP((o) => ({ ...o, index: e.target.value.toUpperCase(), future: '' }))}
               />
             </label>
-            <label>
+            <label className="idx-field" title={FIELD_HELP.future}>
               Vadeli
               <select
                 className="sp-input"
@@ -649,26 +683,26 @@ function BotDialog({
                 ))}
               </select>
             </label>
-            {numInput('open_basis', 'Açılış bazı (puan)', { title: 'Vadeli bid − endeks ask bu değere eşit/büyükse parti açılır' })}
-            {numInput('close_basis', 'Kapanış bazı (puan)', { title: 'Vadeli ask − endeks bid bu değere eşit/küçükse parti kapanır' })}
+            {numInput('open_basis', 'Açılış bazı (puan)')}
+            {numInput('close_basis', 'Kapanış bazı (puan)')}
             {numInput('max_contracts', 'Maks. kontrat')}
             {numInput('batch_contracts', 'Parti (kontrat)')}
-            {numInput('ticks', 'Fiyat kademesi (±)', { title: 'Aktif fiyattan bu kadar kademe öteye IOC emir (tavan/taban sınırlı)' })}
-            {numInput('multiplier', 'Kontrat çarpanı', { disabled: locked, title: '1 kontrat = çarpan × endeks' })}
-            {numInput('close_only_days', 'Close-only (iş günü)', { title: 'Vadeye bu kadar iş günü kala yeni pozisyon açılmaz' })}
+            {numInput('ticks', 'Fiyat kademesi (±)')}
+            {numInput('multiplier', 'Kontrat çarpanı', { disabled: locked })}
+            {numInput('close_only_days', 'Close-only (iş günü)')}
             {numInput('max_retries', 'Yeniden deneme turu')}
             {numInput('retry_delay_ms', 'Tur arası (ms)')}
             {numInput('batch_interval_ms', 'Partiler arası (ms)')}
-            <label className="idx-check">
+            <label className="idx-check idx-field" title={FIELD_HELP.close_only}>
               <input type="checkbox" checked={p.close_only} onChange={(e) => setP((o) => ({ ...o, close_only: e.target.checked }))} />
               Yalnızca kapanış (yeni pozisyon açma)
             </label>
-            <label className="idx-check" title={locked ? 'Pozisyon varken değiştirilemez' : ''}>
+            <label className="idx-check idx-field" title={locked ? 'Pozisyon varken değiştirilemez' : FIELD_HELP.dry_run}>
               <input type="checkbox" disabled={locked} checked={p.dry_run} onChange={(e) => setP((o) => ({ ...o, dry_run: e.target.checked }))} />
               Dry-run (emir gönderme, simüle et)
             </label>
             {!edit && (
-              <label className="idx-check span2">
+              <label className="idx-check span2 idx-field" title={FIELD_HELP.start_now}>
                 <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} />
                 Oluşturunca başlat{!p.dry_run && startNow ? ' — gerçek emir gönderilecek' : ''}
               </label>
@@ -711,7 +745,7 @@ function Calculator({
   onUseContracts: (c: number) => void
 }) {
   const [mode, setMode] = useState<'amount' | 'contracts'>('amount')
-  const [input, setInput] = useState('1000000')
+  const [input, setInput] = useState('1,000,000')
   const [comp, setComp] = useState<IndexComponents | null>(null)
   const [compErr, setCompErr] = useState<string | null>(null)
   const q = useBestQuote(future?.orderbookId)
@@ -773,7 +807,17 @@ function Calculator({
         </div>
       </div>
       <div className="idx-calc-input">
-        <input className="sp-input num" inputMode="decimal" value={input} onChange={(e) => setInput(e.target.value)} />
+        <input
+          className="sp-input num"
+          inputMode="decimal"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onBlur={() => {
+            const v = Number(input.replace(/[ ,]/g, ''))
+            if (Number.isFinite(v) && input.trim()) setInput(fmtForm(v))
+          }}
+          title={mode === 'amount' ? 'Yatırılacak tutar (₺): kaç kontrat açılabileceği hesaplanır' : 'Kontrat sayısı: gereken hisse adetleri hesaplanır'}
+        />
         <span className="muted">{mode === 'amount' ? '₺' : 'kontrat'}</span>
         <button type="button" className="sp-btn" disabled={contracts <= 0} onClick={() => onUseContracts(contracts)} title="Maks. kontrat alanına aktar">
           Maks. kontrata aktar

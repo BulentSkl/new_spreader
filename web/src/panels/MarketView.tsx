@@ -12,6 +12,7 @@ import type {
   ValueFormatterParams,
 } from 'ag-grid-community'
 import { gridTheme } from './agTheme'
+import { ColumnsMenu } from '../components/ColumnsMenu'
 import { pairDisplayName, useMarket } from '../stores/market'
 import type { PairRow, PairTick } from '../api/types'
 
@@ -212,6 +213,7 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
             </option>
           ))}
         </select>
+        <ColumnsMenu grid={() => gridApi.current} onChange={onColumnChanged} />
         <div className="seg" role="group" title="Spread hesaplama modu">
           {(['LM', 'MM'] as const).map((m) => (
             <button

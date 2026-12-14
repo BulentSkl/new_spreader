@@ -4,6 +4,8 @@ import type { IDockviewPanelProps } from 'dockview-react'
 import { AgGridReact } from 'ag-grid-react'
 import type { ColDef, ColumnState, GridApi, ValueFormatterParams } from 'ag-grid-community'
 import { gridTheme } from './agTheme'
+import { ColumnsMenu } from '../components/ColumnsMenu'
+import { http } from '../api/http'
 import { useAccounts, useSelectedAccountData } from '../stores/account'
 import { normSymbol, pairDisplayName, useMarket } from '../stores/market'
 import { commands } from '../api/commands'
@@ -14,10 +16,23 @@ import type { PairPosition, SymbolPosition } from '../api/types'
 /** Pozisyonlar (eski ucPositions): spread (pair) pozisyonları + sembol açık pozisyonları (canlı K/Z). */
 
 type Tab = 'pairs' | 'symbols'
+/** Sembol pozisyonları görünümü (C6): vadeli + spot / sadece spot / sadece vadeli */
+type SymView = 'all' | 'S' | 'V'
 interface PositionsParams {
   tab?: Tab
   columns?: Partial<Record<Tab, ColumnState[]>>
+  symView?: SymView
 }
+
+/** Aktif listede olmayan (silinmiş / vadesi geçmiş) pair'lerin tanımı: /api/market/pairs/lookup */
+interface PairName {
+  pairId: number
+  pairType: number
+  spotSymbol: string
+  futureSymbol: string
+  futureExpireDate: string | null
+}
+const pairNameCache = new Map<number, PairName | null>()
 
 interface SymRow extends SymbolPosition {
   last: number | null
@@ -37,6 +52,8 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
   const symbols = useMarket((s) => s.symbols)
   const [tab, setTab] = useState<Tab>(params.tab ?? 'pairs')
   const [tick, setTick] = useState(0)
+  const [symView, setSymView] = useState<SymView>(params.symView ?? 'all')
+  const [, setNamesVer] = useState(0)
   const gridRef = useRef<GridApi | null>(null)
 
   const persist = useCallback((p: Partial<PositionsParams>) => api.updateParameters({ ...api.getParameters(), ...p }), [api])
@@ -75,6 +92,21 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
 
   const pairRows = useMemo(() => [...data.pairPositions.values()].filter((p) => p.futureQty !== 0 || p.spotQty !== 0), [data.pairPositions])
 
+  // C8: aktif listede olmayan pair'lerin sembolünü sunucudan sor (bir kez, önbellekli)
+  useEffect(() => {
+    const missing = pairRows.map((p) => p.pairId).filter((id) => !pairById.has(id) && !pairNameCache.has(id))
+    if (!missing.length) return
+    for (const id of missing) pairNameCache.set(id, null)
+    http
+      .get<PairName[]>(`/api/market/pairs/lookup?ids=${missing.join(',')}`)
+      .then((list) => {
+        for (const n of list ?? []) pairNameCache.set(n.pairId, n)
+        setNamesVer((v) => v + 1)
+        gridRef.current?.refreshCells({ columns: ['pair'], force: true })
+      })
+      .catch(() => missing.forEach((id) => pairNameCache.delete(id)))
+  }, [pairRows, pairById])
+
   const symRows = useMemo<SymRow[]>(() => {
     void tick
     return [...data.symbolPositions.values()].map((s) => {
@@ -88,7 +120,11 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
     })
   }, [data.symbolPositions, priceOf, codeToSymbol, tick])
 
-  const totalPL = symRows.reduce((a, r) => a + (r.pl ?? 0), 0)
+  const symShown = useMemo(
+    () => (symView === 'all' ? symRows : symRows.filter((r) => (r.market === 'V') === (symView === 'V'))),
+    [symRows, symView],
+  )
+  const totalPL = symShown.reduce((a, r) => a + (r.pl ?? 0), 0)
 
   useEffect(() => {
     gridRef.current?.refreshCells({ columns: ['curSpread'] })
@@ -102,8 +138,12 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
         initialWidth: 120,
         cellClass: 'num',
         valueGetter: (p) => {
-          const r = p.data && pairById.get(p.data.pairId)
-          return r ? pairDisplayName(r) : `#${p.data?.pairId}`
+          if (!p.data) return ''
+          const r = pairById.get(p.data.pairId)
+          if (r) return pairDisplayName(r)
+          // Aktif listede yok: numaranın yanında ticker (C8)
+          const n = pairNameCache.get(p.data.pairId)
+          return n ? `#${p.data.pairId} ${pairDisplayName(n)}` : `#${p.data.pairId}`
         },
         initialSort: 'asc',
       },
@@ -197,7 +237,30 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
             Σ {fmtNumber(totalPL, 0)} ₺
           </span>
         )}
+        {tab === 'symbols' && (
+          <div className="seg" role="group" title="Gösterilecek piyasa">
+            {(
+              [
+                ['all', 'Vadeli + Spot'],
+                ['S', 'Spot'],
+                ['V', 'Vadeli'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                className={`sp-btn ${symView === k ? 'primary' : ''}`}
+                onClick={() => {
+                  setSymView(k)
+                  persist({ symView: k })
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div style={{ flex: 1 }} />
+        <ColumnsMenu key={tab} grid={() => gridRef.current} onChange={saveCols} />
         <button className="sp-btn ghost" title="Sunucudan yeniden yükle" disabled={accountId == null} onClick={() => accountId != null && void load(accountId)}>
           Yenile
         </button>
@@ -226,7 +289,7 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
           <AgGridReact<PairPosition> key="p" {...common} rowData={pairRows} columnDefs={pairCols} getRowId={(p) => String(p.data.pairId)} />
         )}
         {!data.error && tab === 'symbols' && (
-          <AgGridReact<SymRow> key="s" {...common} rowData={symRows} columnDefs={symCols} getRowId={(p) => `${p.data.market}|${p.data.symbol}`} />
+          <AgGridReact<SymRow> key="s" {...common} rowData={symShown} columnDefs={symCols} getRowId={(p) => `${p.data.market}|${p.data.symbol}`} />
         )}
       </div>
     </div>

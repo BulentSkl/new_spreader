@@ -5,9 +5,31 @@ namespace SpreadGW.Web;
 /// <summary>Fiyat aralığına göre kademe (gerçek fiyat): From ≤ fiyat ≤ To için adım Tick.</summary>
 public sealed record TickBandDto(decimal From, decimal To, decimal Tick);
 
-/// <summary>Piyasa tanımı sorguları (ladder fiyat ızgarası için kademe tablosu).</summary>
+/// <summary>Pair adı için asgari tanım (silinmiş / vadesi geçmiş pair'ler dahil).</summary>
+public sealed record PairNameDto(long PairId, long PairType, string SpotSymbol, string FutureSymbol, DateTime? FutureExpireDate);
+
+/// <summary>Piyasa tanımı sorguları (ladder kademe tablosu, pair adları).</summary>
 public sealed class MarketQuery(NpgsqlDataSource ds)
 {
+    /// <summary>
+    /// Pair numaralarından sembol bilgisi. Aktif listede (market/pairs) olmayan, silinmiş veya vadesi geçmiş
+    /// pair'lerin pozisyonları da ticker ile gösterilebilsin diye deleted filtresi yoktur.
+    /// </summary>
+    public async Task<List<PairNameDto>> PairNamesAsync(long[] ids)
+    {
+        var list = new List<PairNameDto>();
+        if (ids.Length == 0) return list;
+        await using var cmd = ds.CreateCommand(@"
+            SELECT pairid, coalesce(pairtype, 0), coalesce(spotsymbol, ''), coalesce(futuresymbol, ''), futureexpiredate
+            FROM pairs WHERE pairid = ANY(@ids)");
+        cmd.Parameters.AddWithValue("ids", ids);
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            list.Add(new PairNameDto(r.GetInt64(0), r.GetInt64(1), r.GetString(2).Trim(), r.GetString(3).Trim(),
+                r.IsDBNull(4) ? null : r.GetDateTime(4)));
+        return list;
+    }
+
     /// <summary>Orderbook'un kademe tablosu (orderbook_tick_sizes, decimalinprice ile ölçeklenmiş).</summary>
     public async Task<List<TickBandDto>> TickSizesAsync(long orderbookId)
     {
