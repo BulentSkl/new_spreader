@@ -1,19 +1,23 @@
 import { fmtNumber } from '../utils/format'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { pairDisplayName, useMarket, usePairTick } from '../stores/market'
 import { useAccounts } from '../stores/account'
 import { useSettings, type OrderProps } from '../stores/settings'
 import { commands } from '../api/commands'
 import { confirmDialog, FormDialog } from '../components/Dialogs'
+import { PromptDialog } from '../components/PromptDialog'
+import { Icon } from '../components/Icon'
 import { notify } from '../stores/notify'
 import { useSession } from '../stores/session'
 import type { PairRow } from '../api/types'
 
 /**
- * Spread Trader (eski ucSpreadList + ucSpreadRow2).
- * Her pair için 4 kotasyon: LM Bid / LM Ask / MM Bid / MM Ask.
- * Bid kutusu → Buy, Ask kutusu → Sell; LM/MM → ticket ExecType.
+ * Spread Trader — eski Spread Client v2 düzeni (ucSpreadList + ucSpreadRow2).
+ * Satır: kontrat etiketi + QB / QA / HB / HA düğmeleri ve değer kutuları
+ * (QB = LM Bid, QA = LM Ask, HB = MM Bid, HA = MM Ask). Düğmeye basınca satır açılır:
+ * seçilen kutu ok tuşlu fiyat olur, altında miktar ve Send; solda ⚙ SS @MO POR 1:n.
+ * Aynı anda tek düğme seçilidir; seçili düğmeye tekrar basmak satırı kapatır.
  */
 
 interface TraderParams {
@@ -23,18 +27,18 @@ interface TraderParams {
 }
 
 type Quote = 'bidLM' | 'askLM' | 'bidMM' | 'askMM'
-const QUOTES: { key: Quote; label: string; side: 'Buy' | 'Sell'; exec: 0 | 1 }[] = [
-  { key: 'bidLM', label: 'LM Bid', side: 'Buy', exec: 1 },
-  { key: 'askLM', label: 'LM Ask', side: 'Sell', exec: 1 },
-  { key: 'bidMM', label: 'MM Bid', side: 'Buy', exec: 0 },
-  { key: 'askMM', label: 'MM Ask', side: 'Sell', exec: 0 },
+const QUOTES: { key: Quote; btn: string; label: string; side: 'Buy' | 'Sell'; exec: 0 | 1 }[] = [
+  { key: 'bidLM', btn: 'QB', label: 'LM Bid', side: 'Buy', exec: 1 },
+  { key: 'askLM', btn: 'QA', label: 'LM Ask', side: 'Sell', exec: 1 },
+  { key: 'bidMM', btn: 'HB', label: 'MM Bid', side: 'Buy', exec: 0 },
+  { key: 'askMM', btn: 'HA', label: 'MM Ask', side: 'Sell', exec: 0 },
 ]
+/** Satır ızgarasında kutunun kolonu (1: etiket, sonra her kotasyon için düğme + kutu) */
+const boxCol = (i: number) => 3 + i * 2
 
-const fmtSpread = (v: number | undefined) =>
-  v == null || !Number.isFinite(v) ? '—' : fmtNumber(v, 0)
-
-const expiryLabel = (iso: string) =>
-  new Date(iso).toLocaleDateString('tr-TR', { month: 'short', year: '2-digit' }).toUpperCase()
+/** Vade düğmesi: ay kodu (eski client GetMonthCode) */
+const monthCode = (iso: string) => String(new Date(iso).getMonth() + 1).padStart(2, '0')
+const EXPIRY_SLOTS = 3
 
 export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
   const rows = useMarket((s) => s.rows)
@@ -42,7 +46,6 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
   const loadPairs = useMarket((s) => s.loadPairs)
   const [search, setSearch] = useState(params.search ?? '')
   const [expiries, setExpiries] = useState<string[] | undefined>(params.expiries)
-  const [open, setOpen] = useState<{ pairId: number; quote: Quote } | null>(null)
 
   useEffect(() => {
     if (!loaded) void loadPairs()
@@ -54,7 +57,7 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
   const expiryOptions = useMemo(() => {
     const dates = [...new Set(rows.filter((r) => r.pairType !== 1 && r.futureExpireDate).map((r) => r.futureExpireDate!))]
     dates.sort()
-    return dates.slice(0, 3)
+    return dates.slice(0, EXPIRY_SLOTS)
   }, [rows])
   const hasCal = rows.some((r) => r.pairType === 1)
   const active = useMemo(
@@ -77,51 +80,53 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
     setExpiries(next)
     persist({ expiries: next })
   }
+  const setSearchP = (v: string) => {
+    setSearch(v)
+    persist({ search: v })
+  }
 
   return (
     <div className="panel trader">
-      <div className="panel-toolbar">
-        <input
-          className="sp-input"
-          placeholder="Ara…"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value)
-            persist({ search: e.target.value })
-          }}
-        />
-        <div className="seg">
-          {expiryOptions.map((d) => (
-            <button key={d} className={`chip ${active.includes(d) ? 'on' : ''}`} onClick={() => toggleExp(d)}>
-              {expiryLabel(d)}
-            </button>
-          ))}
-          {hasCal && (
-            <button className={`chip ${active.includes('CAL') ? 'on' : ''}`} onClick={() => toggleExp('CAL')}>
-              CAL
-            </button>
+      <div className="panel-toolbar tr-toolbar">
+        <span className="tr-search-ico">
+          <Icon name="search" size={13} />
+        </span>
+        <input className="sp-input tr-search" placeholder="Ara…" value={search} onChange={(e) => setSearchP(e.target.value)} />
+        <button className="sp-btn tr-tool" title="Aramayı temizle" disabled={!search} onClick={() => setSearchP('')}>
+          ✕
+        </button>
+        <div className="tr-exp">
+          {Array.from({ length: EXPIRY_SLOTS }, (_, i) => expiryOptions[i]).map((d, i) =>
+            d ? (
+              <button
+                key={d}
+                className={`sp-btn tr-tool ${active.includes(d) ? 'primary' : ''}`}
+                title={new Date(d).toLocaleDateString('tr-TR')}
+                onClick={() => toggleExp(d)}
+              >
+                {monthCode(d)}
+              </button>
+            ) : (
+              <button key={`empty-${i}`} className="sp-btn tr-tool" disabled>
+                –
+              </button>
+            ),
           )}
+          <button
+            className={`sp-btn tr-tool ${active.includes('CAL') ? 'primary' : ''}`}
+            title="Takvim (vadeli ↔ vadeli) pair'leri"
+            disabled={!hasCal}
+            onClick={() => toggleExp('CAL')}
+          >
+            CAL
+          </button>
         </div>
         <div style={{ flex: 1 }} />
         <span className="panel-sub hide-narrow">{visible.length} pair</span>
       </div>
-      <div className="trader-head">
-        <span>Pair</span>
-        {QUOTES.map((q) => (
-          <span key={q.key} className={q.side === 'Buy' ? 'cell-buy' : 'cell-sell'}>
-            {q.label}
-          </span>
-        ))}
-        <span />
-      </div>
       <div className="panel-body trader-rows">
         {visible.map((r) => (
-          <TraderRow
-            key={r.pairId}
-            row={r}
-            openQuote={open?.pairId === r.pairId ? open.quote : null}
-            onOpen={(quote) => setOpen(quote ? { pairId: r.pairId, quote } : null)}
-          />
+          <TraderRow key={r.pairId} row={r} />
         ))}
         {loaded && visible.length === 0 && <div className="placeholder muted">Filtreye uyan pair yok</div>}
       </div>
@@ -129,18 +134,21 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
   )
 }
 
-const TraderRow = memo(function TraderRow({
-  row,
-  openQuote,
-  onOpen,
-}: {
-  row: PairRow
-  openQuote: Quote | null
-  onOpen: (q: Quote | null) => void
-}) {
+const TraderRow = memo(function TraderRow({ row }: { row: PairRow }) {
   const t = usePairTick(row.pairId)
   const props = useSettings((s) => s.orderProps[row.pairId])
+  const accountId = useAccounts((s) => s.selectedId)
+  const accountName = useSession((s) => s.me?.accounts.find((a) => a.accountId === accountId)?.accountName ?? `#${accountId}`)
+
+  const [sel, setSel] = useState<Quote | null>(null)
+  const [price, setPrice] = useState<number | null>(null)
+  const [qty, setQty] = useState<number | null>(0)
+  // SS / @MO / POR / 1:n satırın durumudur (eski client gibi satır kapanınca sıfırlanmaz)
+  const [opts, setOpts] = useState({ ss: false, mo: false, por: false, n1: false })
   const [editProps, setEditProps] = useState(false)
+  const [askCs, setAskCs] = useState(false)
+  const [busy, setBusy] = useState(false)
+
   const value: Record<Quote, number | undefined> = {
     bidLM: t?.bidSpreadLM,
     askLM: t?.askSpreadLM,
@@ -148,75 +156,22 @@ const TraderRow = memo(function TraderRow({
     askMM: t?.askSpreadMM,
   }
   const propsMissing = !props || !props.maxFutBuy || !props.maxFutSell
+  const selIdx = QUOTES.findIndex((q) => q.key === sel)
+  const q = selIdx >= 0 ? QUOTES[selIdx] : null
 
-  return (
-    <div className={`trader-row ${openQuote ? 'open' : ''}`}>
-      <div className="trader-line">
-        <span className="trader-name num" title={`${row.spotSymbol} / ${row.futureSymbol}`}>
-          {pairDisplayName(row)}
-          {row.pairType === 1 && <span className="sp-badge">CAL</span>}
-        </span>
-        {QUOTES.map((q) => (
-          <button
-            key={q.key}
-            className={`quote ${q.side === 'Buy' ? 'buy' : 'sell'} ${openQuote === q.key ? 'sel' : ''}`}
-            onClick={() => onOpen(openQuote === q.key ? null : q.key)}
-          >
-            {fmtSpread(value[q.key])}
-          </button>
-        ))}
-        <button
-          className={`ga-btn ${propsMissing ? 'warn' : ''}`}
-          title={propsMissing ? 'Emir limitleri tanımlı değil' : 'Emir limitleri'}
-          onClick={() => setEditProps(true)}
-        >
-          ⚙
-        </button>
-      </div>
-      {openQuote && (
-        <TicketEntry key={openQuote} row={row} quote={openQuote} initial={value[openQuote]} props={props} onClose={() => onOpen(null)} />
-      )}
-      {editProps && <OrderPropsDialog row={row} value={props} onClose={() => setEditProps(false)} />}
-    </div>
-  )
-})
+  const choose = (k: Quote) => {
+    if (sel === k) return setSel(null)
+    const v = value[k]
+    setSel(k)
+    // Seçilen kutu o anki değerle başlar (eski client: seQuote.Value = spread)
+    setPrice(v != null && Number.isFinite(v) ? Math.round(v) : null)
+  }
 
-function TicketEntry({
-  row,
-  quote,
-  initial,
-  props,
-  onClose,
-}: {
-  row: PairRow
-  quote: Quote
-  initial: number | undefined
-  props: OrderProps | undefined
-  onClose: () => void
-}) {
-  const q = QUOTES.find((x) => x.key === quote)!
-  const accountId = useAccounts((s) => s.selectedId)
-  const accountName = useSession((s) => s.me?.accounts.find((a) => a.accountId === accountId)?.accountName ?? `#${accountId}`)
-  const [qty, setQty] = useState('')
-  const [spread, setSpread] = useState(initial != null && Number.isFinite(initial) ? String(Math.round(initial)) : '')
-  const [opts, setOpts] = useState({ ss: false, mo: false, por: false, n1: false })
-  const [cs, setCs] = useState('')
-  const [busy, setBusy] = useState(false)
-  const qtyRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => qtyRef.current?.focus(), [])
-
-  const send = async () => {
+  const send = async (contractSize: number) => {
+    if (!q) return
     if (accountId == null) return notify('error', 'Emir göndermek için hesap seçin')
-    const quantity = Number(qty)
-    const spreadNum = Number(spread)
-    if (!Number.isInteger(quantity) || quantity <= 0) return notify('error', 'Geçerli bir miktar girin')
-    if (!Number.isFinite(spreadNum)) return notify('error', 'Geçerli bir spread girin')
-    let contractSize = 0
-    if (opts.n1) {
-      contractSize = Number(cs)
-      if (!Number.isInteger(contractSize) || contractSize <= 0) return notify('error', '1N için kontrat büyüklüğü girin')
-    }
+    if (qty == null || !Number.isInteger(qty) || qty <= 0) return notify('error', 'Geçerli bir miktar girin')
+    if (price == null || !Number.isFinite(price)) return notify('error', 'Geçerli bir spread girin')
     const p = props ?? { maxFutBuy: 0, maxFutSell: 0, mmTif: 0 }
     const b = (x: boolean) => (x ? 1 : 0)
     // Engine'in beklediği biçim (eski client ile aynı)
@@ -230,12 +185,12 @@ function TicketEntry({
         <div className="confirm-body">
           <div className="confirm-main">
             <span className={q.side === 'Buy' ? 'cell-buy' : 'cell-sell'}>{q.side === 'Buy' ? 'AL' : 'SAT'}</span>{' '}
-            <b>{pairDisplayName(row)}</b> · {quantity} lot @ <b className="num">{spreadNum}</b> ({q.exec === 1 ? 'LM' : 'MM'})
+            <b>{pairDisplayName(row)}</b> · {qty} lot @ <b className="num">{fmtNumber(price, 0)}</b> ({q.exec === 1 ? 'LM' : 'MM'})
           </div>
           <div className="muted">Hesap: {accountName}</div>
           {(opts.ss || opts.mo || opts.por || opts.n1) && (
             <div className="muted">
-              {[opts.ss && 'Açığa satış', opts.mo && 'MO', opts.por && 'POR', opts.n1 && `Kontrat: ${contractSize}`].filter(Boolean).join(' · ')}
+              {[opts.ss && 'Açığa satış', opts.mo && '@MO', opts.por && 'POR', opts.n1 && `Kontrat: ${contractSize}`].filter(Boolean).join(' · ')}
             </div>
           )}
         </div>
@@ -244,53 +199,164 @@ function TicketEntry({
     if (!ok) return
     setBusy(true)
     const r = await commands.newTicket({
-      accountId, pairId: row.pairId, side: q.side, quantity, spread: spreadNum, execType: q.exec, execParams,
+      accountId, pairId: row.pairId, side: q.side, quantity: qty, spread: price, execType: q.exec, execParams,
     })
     setBusy(false)
-    if (r.ok) {
-      notify('success', `Ticket gönderildi: ${pairDisplayName(row)} ${q.side} ${quantity}`)
-      onClose()
-    }
+    if (r.ok) notify('success', `Ticket gönderildi: ${pairDisplayName(row)} ${q.side} ${qty}`)
   }
 
+  // 1:n işaretliyse kontrat büyüklüğü Send'e basınca sorulur (eski client frmEnterContractSize)
+  const onSend = () => (opts.n1 ? setAskCs(true) : void send(0))
+  const canSend = !!q && qty != null && qty > 0 && !busy
   const toggle = (k: keyof typeof opts) => setOpts((o) => ({ ...o, [k]: !o[k] }))
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') setSel(null)
+    else if (e.key === 'Enter' && canSend) onSend()
+  }
 
   return (
-    <form
-      className={`ticket-entry ${q.side === 'Buy' ? 'buy' : 'sell'}`}
-      onSubmit={(e) => {
-        e.preventDefault()
-        void send()
-      }}
-      onKeyDown={(e) => e.key === 'Escape' && onClose()}
-    >
-      <span className={`side-tag ${q.side === 'Buy' ? 'cell-buy' : 'cell-sell'}`}>
-        {q.side === 'Buy' ? 'AL' : 'SAT'} {q.exec === 1 ? 'LM' : 'MM'}
-      </span>
-      <label>
-        Lot
-        <input ref={qtyRef} className="sp-input num" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} />
-      </label>
-      <label>
-        Spread
-        <input className="sp-input num" inputMode="numeric" value={spread} onChange={(e) => setSpread(e.target.value)} />
-      </label>
-      <div className="seg opts">
-        <button type="button" className={`chip ${opts.ss ? 'on' : ''}`} title="Açığa satış" onClick={() => toggle('ss')}>SS</button>
-        <button type="button" className={`chip ${opts.mo ? 'on' : ''}`} title="MO" onClick={() => toggle('mo')}>MO</button>
-        <button type="button" className={`chip ${opts.por ? 'on' : ''}`} title="POR" onClick={() => toggle('por')}>POR</button>
-        <button type="button" className={`chip ${opts.n1 ? 'on' : ''}`} title="Özel kontrat büyüklüğü" onClick={() => toggle('n1')}>1N</button>
+    <div className={`trader-row ${q ? 'open' : ''}`}>
+      {/* Klavye yalnız satırın kendi kutularında: satır içindeki dialoglara (1:n, ⚙) karışmasın */}
+      <div className="tr-grid tr-line" onKeyDown={onKey}>
+        <span className={`tr-name num ${row.pairType === 1 ? 'cal' : ''}`} title={`${row.spotSymbol} / ${row.futureSymbol}`}>
+          {pairDisplayName(row)}
+        </span>
+        {QUOTES.map((x) => {
+          const v = value[x.key]
+          const side = x.side === 'Buy' ? 'buy' : 'sell'
+          return (
+            <Fragment key={x.key}>
+              <button
+                className={`tr-qbtn ${side} ${sel === x.key ? 'on' : ''}`}
+                title={`${x.label} (${x.side === 'Buy' ? 'alış' : 'satış'}, ${x.exec === 1 ? 'LM' : 'MM'})`}
+                onClick={() => choose(x.key)}
+              >
+                {x.btn}
+              </button>
+              {sel === x.key ? (
+                <NumSpin className="tr-box edit" value={price} onChange={setPrice} autoFocus />
+              ) : (
+                <span className={`tr-box num ${!v ? 'zero' : ''}`} onClick={() => choose(x.key)}>
+                  {v != null && Number.isFinite(v) ? fmtNumber(v, 0) : '0'}
+                </span>
+              )}
+            </Fragment>
+          )
+        })}
       </div>
-      {opts.n1 && (
-        <input className="sp-input num cs-input" placeholder="Kontrat" value={cs} onChange={(e) => setCs(e.target.value)} />
+      {q && (
+        <div className="tr-grid tr-detail" onKeyDown={onKey}>
+          <div className="tr-opts">
+            <button
+              className={`tr-opt ${propsMissing ? 'warn' : ''}`}
+              title={propsMissing ? 'Emir limitleri tanımlı değil' : 'Emir limitleri'}
+              onClick={() => setEditProps(true)}
+            >
+              ⚙
+            </button>
+            <button className={`tr-opt ${opts.ss ? 'on' : ''}`} title="Açığa satış" onClick={() => toggle('ss')}>SS</button>
+            <button className={`tr-opt ${opts.mo ? 'on' : ''}`} title="Açılışta (MO)" onClick={() => toggle('mo')}>@MO</button>
+            <button className={`tr-opt ${opts.por ? 'on' : ''}`} title="POR" onClick={() => toggle('por')}>POR</button>
+            <button className={`tr-opt ${opts.n1 ? 'on' : ''}`} title="Özel kontrat büyüklüğü (Send'de sorulur)" onClick={() => toggle('n1')}>1:n</button>
+          </div>
+          <NumSpin className="tr-box tr-qty" style={{ gridColumn: boxCol(selIdx) }} value={qty} min={0} onChange={setQty} title="Miktar (lot)" />
+          <button
+            className={`sp-btn tr-send ${q.side === 'Buy' ? 'buy' : 'sell'} ${sel === 'askMM' ? 'left' : ''}`}
+            style={sel === 'askMM' ? { gridColumn: `${boxCol(selIdx) - 2} / ${boxCol(selIdx)}` } : { gridColumn: `${boxCol(selIdx) + 1} / span 2` }}
+            disabled={!canSend}
+            onClick={onSend}
+          >
+            Send
+          </button>
+        </div>
       )}
-      <button type="submit" className={`sp-btn ${q.side === 'Buy' ? 'buy' : 'sell'}`} disabled={busy}>
-        Gönder
-      </button>
-      <button type="button" className="ga-btn" title="Kapat (Esc)" onClick={onClose}>
-        ✕
-      </button>
-    </form>
+      {editProps && <OrderPropsDialog row={row} value={props} onClose={() => setEditProps(false)} />}
+      {askCs && (
+        <PromptDialog
+          title={`Kontrat büyüklüğü — ${pairDisplayName(row)}`}
+          label="Kontrat büyüklüğü (1:n)"
+          initial=""
+          okText="Devam"
+          onCancel={() => setAskCs(false)}
+          onOk={(v) => {
+            const cs = Number(v)
+            if (!Number.isInteger(cs) || cs <= 0) throw new Error('Pozitif tam sayı girin')
+            setAskCs(false)
+            void send(cs)
+          }}
+        />
+      )}
+    </div>
+  )
+})
+
+/**
+ * Ok tuşlu tam sayı kutusu (eski client SpinEdit): ↑/↓ ±1, Shift ile ±10;
+ * binlik ayırıcıyla gösterilir.
+ */
+function NumSpin({
+  value,
+  onChange,
+  min,
+  className = '',
+  style,
+  title,
+  autoFocus,
+}: {
+  value: number | null
+  onChange: (v: number | null) => void
+  min?: number
+  className?: string
+  style?: React.CSSProperties
+  title?: string
+  autoFocus?: boolean
+}) {
+  const fmt = (v: number | null) => (v == null ? '' : fmtNumber(v, 0))
+  const [text, setText] = useState(() => fmt(value))
+  const ref = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (autoFocus) ref.current?.select()
+  }, [autoFocus])
+
+  const parse = (s: string) => {
+    const raw = s.replace(/[^\d-]/g, '')
+    if (raw === '' || raw === '-') return null
+    const n = Number(raw)
+    return Number.isFinite(n) ? n : null
+  }
+  const set = (n: number | null) => {
+    if (n != null && min != null && n < min) n = min
+    setText(fmt(n))
+    onChange(n)
+  }
+  const step = (d: number) => set((parse(text) ?? 0) + d)
+
+  return (
+    <span className={`num-spin ${className}`} style={style} title={title}>
+      <input
+        ref={ref}
+        className="num"
+        inputMode="numeric"
+        autoFocus={autoFocus}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          onChange(parse(e.target.value))
+        }}
+        onBlur={() => setText(fmt(parse(text)))}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            step((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1))
+          }
+        }}
+      />
+      <span className="num-spin-arrows">
+        <button type="button" tabIndex={-1} onClick={() => step(1)} aria-label="Artır">▲</button>
+        <button type="button" tabIndex={-1} onClick={() => step(-1)} aria-label="Azalt">▼</button>
+      </span>
+    </span>
   )
 }
 
