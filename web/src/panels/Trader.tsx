@@ -39,6 +39,8 @@ const boxCol = (i: number) => 3 + i * 2
 /** Vade düğmesi: ay kodu (eski client GetMonthCode) */
 const monthCode = (iso: string) => String(new Date(iso).getMonth() + 1).padStart(2, '0')
 const EXPIRY_SLOTS = 3
+/** Emir limiti tanımlı değilse (veya 0) gönderilen maks. vadeli alış / satış miktarı */
+const DEFAULT_MAX_FUT = 25
 
 export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
   const rows = useMarket((s) => s.rows)
@@ -172,7 +174,12 @@ const TraderRow = memo(function TraderRow({ row }: { row: PairRow }) {
     if (accountId == null) return notify('error', 'Emir göndermek için hesap seçin')
     if (qty == null || !Number.isInteger(qty) || qty <= 0) return notify('error', 'Geçerli bir miktar girin')
     if (price == null || !Number.isFinite(price)) return notify('error', 'Geçerli bir spread girin')
-    const p = props ?? { maxFutBuy: 0, maxFutSell: 0, mmTif: 0 }
+    // Emir limiti tanımsız / 0 ise maks. vadeli alış-satış varsayılan 25 gider
+    const p = {
+      maxFutBuy: props?.maxFutBuy || DEFAULT_MAX_FUT,
+      maxFutSell: props?.maxFutSell || DEFAULT_MAX_FUT,
+      mmTif: props?.mmTif ?? 0,
+    }
     const b = (x: boolean) => (x ? 1 : 0)
     // Engine'in beklediği biçim (eski client ile aynı)
     const execParams = `mmtif:${p.mmTif};msfq:${p.maxFutSell};mbfq:${p.maxFutBuy};por:${b(opts.por)};amo:${b(opts.mo)};ss:${b(opts.ss)};cs:${contractSize}`
@@ -249,14 +256,13 @@ const TraderRow = memo(function TraderRow({ row }: { row: PairRow }) {
           <div className="tr-opts">
             <button
               className={`tr-opt ${propsMissing ? 'warn' : ''}`}
-              title={propsMissing ? 'Emir limitleri tanımlı değil' : 'Emir limitleri'}
+              title={propsMissing ? `Emir limitleri tanımlı değil: maks. vadeli alış/satış ${DEFAULT_MAX_FUT} gönderilir` : 'Emir limitleri'}
               onClick={() => setEditProps(true)}
             >
               ⚙
             </button>
             <button className={`tr-opt ${opts.ss ? 'on' : ''}`} title="Açığa satış" onClick={() => toggle('ss')}>SS</button>
-            <button className={`tr-opt ${opts.mo ? 'on' : ''}`} title="Açılışta (MO)" onClick={() => toggle('mo')}>@MO</button>
-            <button className={`tr-opt ${opts.por ? 'on' : ''}`} title="POR" onClick={() => toggle('por')}>POR</button>
+            {/* @MO ve POR gizli (kullanıcı isteği); gönderimde amo:0, por:0 gider */}
             <button className={`tr-opt ${opts.n1 ? 'on' : ''}`} title="Özel kontrat büyüklüğü (Send'de sorulur)" onClick={() => toggle('n1')}>1:n</button>
           </div>
           <NumSpin className="tr-box tr-qty" style={{ gridColumn: boxCol(selIdx) }} value={qty} min={0} onChange={setQty} title="Miktar (lot)" />
