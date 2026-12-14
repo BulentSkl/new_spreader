@@ -98,10 +98,20 @@
 /* ---------- AG Grid hücre vurguları ---------- */
 .cell-up { color: var(--sp-up); }
 .cell-down { color: var(--sp-down); }
-/* "Değer değişti": mavi/kırmızıyla karışmasın diye nötr gri (A4) */
-.ag-cell.flash-up, .ag-cell.flash-down { background-color: var(--hv) !important; }
-
-.yld-mid { color: var(--sp-info); }
+/* Alış mavi, satış kırmızı (yön, miktar işareti) */
+.cell-buy { color: var(--sp-buy-text); }
+.cell-sell { color: var(--sp-sell-text); }
+/* Dolu alış / satış hücresi (Market View Bid / Ask) */
+.ag-cell.cell-bid-fill { background: var(--sp-buy); color: var(--sp-on-buy); }
+.ag-cell.cell-ask-fill { background: var(--sp-sell); color: var(--sp-on-sell); }
+/* Positions K/Z: kâr çubuğu / zarar dolgusu */
+.ag-cell.cell-pl-pos { background: var(--plg); color: var(--sp-on-buy); }
+.ag-cell.cell-pl-neg { background: var(--sp-sell); color: var(--sp-on-sell); }
+/* Getiri yazısı; yüksek A.Yld yeşil */
+.yld { color: var(--sp-info); }
+.yld-hi { color: var(--sp-up); }
+/* Sıfır değer: soluk, dolgusuz (renk sınıflarını ezer) */
+.ag-cell.cell-zero { color: var(--sp-text-dim); background: none; }
 .seg { display: inline-flex; gap: 2px; }
 
 /* ---------- Ortak: sekmeler, çipler, mini butonlar ---------- */

@@ -507,7 +507,7 @@ function Executions({ accountId, botId, report }: { accountId: number; botId: nu
     () => [
       { field: 'time', headerName: 'Zaman', initialWidth: 150, cellClass: 'num muted', valueFormatter: (p) => (p.value ? new Date(p.value).toLocaleString('tr-TR') : ''), initialSort: 'desc' },
       { field: 'symbol', headerName: 'Sembol', initialWidth: 120, cellClass: 'num' },
-      { field: 'side', headerName: 'Yön', initialWidth: 60, cellClass: (p) => (p.value === 'B' ? 'cell-up' : 'cell-down'), valueFormatter: (p) => (p.value === 'B' ? 'Alış' : p.value === 'S' ? 'Satış' : p.value ?? '') },
+      { field: 'side', headerName: 'Yön', initialWidth: 60, cellClass: (p) => (p.value === 'B' ? 'cell-buy' : 'cell-sell'), valueFormatter: (p) => (p.value === 'B' ? 'Alış' : p.value === 'S' ? 'Satış' : p.value ?? '') },
       { field: 'qty', headerName: 'Adet', initialWidth: 80, type: 'numeric', cellClass: 'num', valueFormatter: fmt(0) },
       { field: 'price', headerName: 'Fiyat', initialWidth: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmt(3) },
       { colId: 'amount', headerName: 'Tutar', initialWidth: 110, type: 'numeric', cellClass: 'num muted', valueGetter: (p) => (p.data && p.data.market !== 'V' ? p.data.qty * p.data.price : null), valueFormatter: fmt(0) },

@@ -27,6 +27,8 @@ interface SymRow extends SymbolPosition {
 
 const fmtNum = (digits: number) => (p: ValueFormatterParams) => fmtNumber(p.value, digits)
 const plClass = (p: { value: number | null }) => (p.value == null ? 'num' : p.value >= 0 ? 'num cell-up' : 'num cell-down')
+/** K/Z hücresi: kâr yeşil, zarar kırmızı dolgu (TT görünümü) */
+const plFillClass = (p: { value: number | null }) => (!p.value ? 'num' : p.value > 0 ? 'num cell-pl-pos' : 'num cell-pl-neg')
 
 export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>) {
   const [accountId, data] = useSelectedAccountData()
@@ -142,7 +144,7 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
       { field: 'openQty', headerName: 'Miktar', initialWidth: 90, type: 'numeric', cellClass: 'num' },
       { field: 'avgPrice', headerName: 'Ort.Fiyat', initialWidth: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
       { field: 'last', headerName: 'Son', initialWidth: 84, type: 'numeric', cellClass: 'num muted', valueFormatter: fmtNum(2) },
-      { field: 'pl', headerName: 'K/Z', initialWidth: 110, type: 'numeric', cellClass: plClass, valueFormatter: fmtNum(0) },
+      { field: 'pl', headerName: 'K/Z', initialWidth: 110, type: 'numeric', cellClass: plFillClass, valueFormatter: fmtNum(0) },
       { field: 'posSize', headerName: 'Poz.Büyüklüğü', initialFlex: 1, minWidth: 110, type: 'numeric', cellClass: 'num muted', valueFormatter: fmtNum(0) },
     ],
     [],

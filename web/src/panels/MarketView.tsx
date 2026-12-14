@@ -45,16 +45,18 @@ const fmt = (digits: number) => (p: ValueFormatterParams) =>
   fmtNumber(p.value, digits)
 
 /**
- * Getiri renklendirmesi. WinForms'taki varsayılan aralıklar:
- *   < 0 kırmızı, 25–40 mavi, ≥ 40 yeşil. (Kullanıcı ayarı Faz 5'te)
+ * Getiri renklendirmesi (TT görünümü): getiriler --inf, negatif kırmızı;
+ * A.Yld ≥ 40 yeşil (WinForms'taki eşik). 0 değer agTheme'deki 'cell-zero' ile soluk.
  */
 function yieldClass(p: CellClassParams) {
   const v = p.value as number
-  if (v < 0) return 'cell-down num'
-  if (v >= 40) return 'cell-up num'
-  if (v >= 25) return 'num yld-mid'
-  return 'num'
+  if (v < 0) return 'num cell-down'
+  if (p.colDef.colId === 'askYield' && v >= 40) return 'num yld-hi'
+  return 'num yld'
 }
+
+/** Bid / Ask: değer varsa dolu mavi / kırmızı hücre (cellClassRules kullanılmaz: 'numeric' tipinin kurallarını ezer) */
+const fillClass = (cls: string) => (p: CellClassParams) => (typeof p.value === 'number' && p.value !== 0 ? `num ${cls}` : 'num')
 
 const numCol = (field: keyof Row, headerName: string, digits: number, extra?: Partial<ColDef<Row>>): ColDef<Row> => ({
   field,
@@ -73,8 +75,8 @@ function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
     { field: 'spotSymbol', headerName: 'Ticker', initialPinned: 'left', initialWidth: 100, cellClass: 'num', initialSort: 'asc' },
     { field: 'futureSymbol', headerName: 'Future', initialWidth: 130, cellClass: 'num muted' },
     numCol(`bidYield${s}`, 'B.Yld', 2, { colId: 'bidYield', cellClass: yieldClass }),
-    numCol(`bidSpread${s}`, 'Bid', 0, { colId: 'bidSpread' }),
-    numCol(`askSpread${s}`, 'Ask', 0, { colId: 'askSpread' }),
+    numCol(`bidSpread${s}`, 'Bid', 0, { colId: 'bidSpread', cellClass: fillClass('cell-bid-fill') }),
+    numCol(`askSpread${s}`, 'Ask', 0, { colId: 'askSpread', cellClass: fillClass('cell-ask-fill') }),
     numCol(`askYield${s}`, 'A.Yld', 2, { colId: 'askYield', cellClass: yieldClass }),
     numCol('spotBid', 'Sp Bid', 2),
     numCol('spotAsk', 'Sp Ask', 2),

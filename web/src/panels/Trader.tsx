@@ -108,7 +108,7 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
       <div className="trader-head">
         <span>Pair</span>
         {QUOTES.map((q) => (
-          <span key={q.key} className={q.side === 'Buy' ? 'up' : 'down'}>
+          <span key={q.key} className={q.side === 'Buy' ? 'cell-buy' : 'cell-sell'}>
             {q.label}
           </span>
         ))}
@@ -229,7 +229,7 @@ function TicketEntry({
       body: (
         <div className="confirm-body">
           <div className="confirm-main">
-            <span className={q.side === 'Buy' ? 'up' : 'down'}>{q.side === 'Buy' ? 'AL' : 'SAT'}</span>{' '}
+            <span className={q.side === 'Buy' ? 'cell-buy' : 'cell-sell'}>{q.side === 'Buy' ? 'AL' : 'SAT'}</span>{' '}
             <b>{pairDisplayName(row)}</b> · {quantity} lot @ <b className="num">{spreadNum}</b> ({q.exec === 1 ? 'LM' : 'MM'})
           </div>
           <div className="muted">Hesap: {accountName}</div>
@@ -264,7 +264,7 @@ function TicketEntry({
       }}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
-      <span className={`side-tag ${q.side === 'Buy' ? 'up' : 'down'}`}>
+      <span className={`side-tag ${q.side === 'Buy' ? 'cell-buy' : 'cell-sell'}`}>
         {q.side === 'Buy' ? 'AL' : 'SAT'} {q.exec === 1 ? 'LM' : 'MM'}
       </span>
       <label>

@@ -5,9 +5,13 @@ ModuleRegistry.registerModules([AllCommunityModule])
 // Sayısal kolon tipi: `type: 'numeric'`. Yerleşik 'rightAligned' hizalamayı cellClass ile verir ve
 // kolonlardaki kendi cellClass'ımız ('num', K/Z rengi vb.) onu ezdiği için değerler solda kalıyordu;
 // burada hizalama cellClassRules ile verilir (cellClass ile çakışmaz).
+// Değeri 0 olan sayısal hücreler soluk (--t4) ve dolgusuz gösterilir (TT görünümü A4).
 provideGlobalGridOptions({
   columnTypes: {
-    numeric: { headerClass: 'ag-right-aligned-header', cellClassRules: { 'ag-right-aligned-cell': () => true } },
+    numeric: {
+      headerClass: 'ag-right-aligned-header',
+      cellClassRules: { 'ag-right-aligned-cell': () => true, 'cell-zero': (p) => p.value === 0 },
+    },
   },
 })
 
@@ -24,6 +28,8 @@ export const gridTheme = themeQuartz.withPart(colorSchemeVariable).withParams({
   borderColor: 'var(--sp-border)',
   accentColor: 'var(--sp-accent)',
   rowHoverColor: 'var(--sp-surface-3)',
+  // "Değer değişti" yanması: mavi/kırmızıyla karışmasın diye nötr gri
+  valueChangeValueHighlightBackgroundColor: 'var(--hv)',
   selectedRowBackgroundColor: 'var(--sel)',
   inputBackgroundColor: 'var(--sp-input)',
   menuBackgroundColor: 'var(--mn)',

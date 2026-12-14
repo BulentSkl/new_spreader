@@ -24,7 +24,7 @@ const fmtTime = (p: ValueFormatterParams) =>
   p.value ? new Date(p.value).toLocaleTimeString('tr-TR', { hour12: false }) : ''
 const fmtNum = (digits: number) => (p: ValueFormatterParams) =>
   fmtNumber(p.value, digits)
-const sideClass = (p: { value: string }) => (p.value === 'Buy' || p.value === 'B' ? 'cell-up' : 'cell-down')
+const sideClass = (p: { value: string }) => (p.value === 'Buy' || p.value === 'B' ? 'cell-buy' : 'cell-sell')
 
 function statusClass(s: string) {
   if (s === 'Rejected') return 'st st-rej'
