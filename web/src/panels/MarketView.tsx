@@ -12,7 +12,7 @@ import type {
   ValueFormatterParams,
 } from 'ag-grid-community'
 import { gridTheme } from './agTheme'
-import { useMarket } from '../stores/market'
+import { pairDisplayName, useMarket } from '../stores/market'
 import type { PairRow, PairTick } from '../api/types'
 
 /** Panel parametreleri — layout ile birlikte sunucuya kaydedilir. */
@@ -29,6 +29,8 @@ interface Row extends PairTick {
   futureSymbol: string
   futureExpireDate: string | null
   daysToExpire: number
+  /** Kontrat adı: "EREGL 12", takvim pair'i "AKSEN 12/02" */
+  contract: string
 }
 
 const toRow = (r: PairRow): Row => ({
@@ -39,7 +41,11 @@ const toRow = (r: PairRow): Row => ({
   futureSymbol: r.futureSymbol,
   futureExpireDate: r.futureExpireDate,
   daysToExpire: r.daysToExpire,
+  contract: pairDisplayName(r),
 })
+
+/** Eski düzenlerde kalan, artık olmayan kolonlar (B1: Ticker + Future → Kontrat) */
+const REMOVED_COLS = new Set(['spotSymbol', 'futureSymbol'])
 
 const fmt = (digits: number) => (p: ValueFormatterParams) =>
   fmtNumber(p.value, digits)
@@ -72,8 +78,20 @@ const numCol = (field: keyof Row, headerName: string, digits: number, extra?: Pa
 function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
   const s = mode
   return [
-    { field: 'spotSymbol', headerName: 'Ticker', initialPinned: 'left', initialWidth: 100, cellClass: 'num', initialSort: 'asc' },
-    { field: 'futureSymbol', headerName: 'Future', initialWidth: 130, cellClass: 'num muted' },
+    {
+      field: 'contract',
+      headerName: 'Kontrat',
+      initialPinned: 'left',
+      initialWidth: 110,
+      cellClass: 'num',
+      initialSort: 'asc',
+      // Aynı hisse: önce yakın vade (ay kodu yılı taşımadığı için tarihle)
+      comparator: (a: string, b: string, na, nb) =>
+        a.split(' ')[0].localeCompare(b.split(' ')[0]) ||
+        (na.data?.futureExpireDate ?? '').localeCompare(nb.data?.futureExpireDate ?? '') ||
+        a.localeCompare(b),
+      tooltipValueGetter: (p) => (p.data ? `${p.data.spotSymbol} / ${p.data.futureSymbol}` : ''),
+    },
     numCol(`bidYield${s}`, 'B.Yld', 2, { colId: 'bidYield', cellClass: yieldClass }),
     numCol(`bidSpread${s}`, 'Bid', 0, { colId: 'bidSpread', cellClass: fillClass('cell-bid-fill') }),
     numCol(`askSpread${s}`, 'Ask', 0, { colId: 'askSpread', cellClass: fillClass('cell-ask-fill') }),
@@ -142,7 +160,12 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
   const onGridReady = useCallback(
     (e: GridReadyEvent<Row>) => {
       gridApi.current = e.api
-      if (params.columnState) e.api.applyColumnState({ state: params.columnState, applyOrder: true })
+      if (params.columnState) {
+        const state = params.columnState.filter((c) => !REMOVED_COLS.has(c.colId))
+        // Eski düzende Kontrat kolonu yoksa sırayı uygulama: yeni kolon başta kalsın
+        const hasContract = state.some((c) => c.colId === 'contract')
+        e.api.applyColumnState({ state, applyOrder: hasContract })
+      }
     },
     [params.columnState],
   )

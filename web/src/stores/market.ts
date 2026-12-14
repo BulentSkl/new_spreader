@@ -84,12 +84,31 @@ export function usePairTick(pairId: number | undefined): PairTick | undefined {
   )
 }
 
-/** Pair görüntü adı: "AKBNK 12" (spot sembolü + vade ayı) — eski client ile aynı biçim. */
-export function pairDisplayName(r: Pick<PairRow, 'spotSymbol' | 'futureExpireDate'>) {
-  const sym = r.spotSymbol.replace(/\.E$/, '').replace(/^F_/, '')
-  if (!r.futureExpireDate) return sym
-  const m = new Date(r.futureExpireDate).getMonth() + 1
-  return `${sym} ${String(m).padStart(2, '0')}`
+/**
+ * Vadeli kontrat kodunu çözer: F_EREGL1226 → { code: 'EREGL', month: '12', year: '26' }.
+ * Sondaki ek kodlar (F_BIMAS1226N1 → N1) atılır. Vadeli değilse null.
+ */
+export function parseFuture(symbol: string): { code: string; month: string; year: string } | null {
+  const m = /^F_([A-Z0-9]+?)(\d{2})(\d{2})(?:[A-Z][A-Z0-9]*)?$/.exec(symbol.toUpperCase())
+  return m ? { code: m[1], month: m[2], year: m[3] } : null
+}
+
+const monthOf = (iso: string | null) => (iso ? String(new Date(iso).getMonth() + 1).padStart(2, '0') : null)
+
+/**
+ * Kontrat adı (TT görünümü B1): hisse kodu + vade ay kodu, "EREGL 12".
+ * Takvim pair'i (pairType 1: yakın vadeli ↔ uzak vadeli): "AKSEN 12/02".
+ * Yıl yazılmaz (kullanıcı kararı).
+ */
+export function pairDisplayName(r: Pick<PairRow, 'pairType' | 'spotSymbol' | 'futureSymbol' | 'futureExpireDate'>) {
+  const far = parseFuture(r.futureSymbol)
+  if (r.pairType === 1) {
+    const near = parseFuture(r.spotSymbol)
+    if (near && far) return `${near.code} ${near.month}/${far.month}`
+  }
+  const code = r.spotSymbol.replace(/\.E$/, '').replace(/^F_/, '')
+  const month = far?.month ?? monthOf(r.futureExpireDate)
+  return month ? `${code} ${month}` : code
 }
 
 /** Spot sembol adlarını emir/pozisyon kayıtlarıyla eşleştirmek için normalize eder (".E" eki atılır). */
