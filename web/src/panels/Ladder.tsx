@@ -16,6 +16,9 @@ import type { Order, SymbolInfo } from '../api/types'
  *  - Sağ tık: alış tarafı sütunları (Alışım / Alış) → o fiyattan alış, satış tarafı (Satış / Satışım) → satış
  *  - Kendi emir hücresindeki × → o seviyedeki emirleri iptal; hücreyi sürükleyip bırakmak → fiyat düzeltme
  *  - Otomatik ortalama: kullanıcı kaydırınca/tıklayınca 10 sn durur
+ *  - "Boş kademeleri göster" kapalıyken yalnız dolu (derinlik veya kendi emrim olan) fiyatlar listelenir
+ * Görünüm TT (B4): fiyat kolonu ortada açık gri, en iyi kademe dolu, diğerleri koyu + büyüklük şeridi,
+ * iç piyasa çizgisi en iyi satışın altında, kendi emirlerim rozet, fareyle gelinen satırda "+miktar" önizlemesi.
  */
 
 interface LadderParams {
@@ -23,9 +26,12 @@ interface LadderParams {
   /** Onay sormadan gönder */
   noConfirm?: boolean
   qty?: number
+  /** Boş fiyat kademelerini göster (varsayılan açık) */
+  showEmpty?: boolean
 }
 
-const ROW_H = 20
+/** Satır yüksekliği: tt-themes.css --row-ladder ile aynı */
+const ROW_H = 19
 const PAUSE_SEC = 10
 const OVERSCAN = 10
 
@@ -47,6 +53,8 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
   const [noConfirm, setNoConfirm] = useState(!!params.noConfirm)
   const [qtyText, setQtyText] = useState(String(params.qty ?? ''))
   const [bands, setBands] = useState<TickBand[] | null>(null)
+  const [showEmpty, setShowEmpty] = useState(params.showEmpty ?? true)
+  const [hover, setHover] = useState<{ k: number; side: 'B' | 'S' | null } | null>(null)
 
   const persist = useCallback((p: Partial<LadderParams>) => api.updateParameters({ ...api.getParameters(), ...p }), [api])
 
@@ -75,16 +83,6 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
     }
   }, [sym])
 
-  // Fiyat ızgarası (tam sayı, büyükten küçüğe). Kademe tablosu yoksa yalnızca dolu seviyeler.
-  const grid = useMemo(() => {
-    if (!book || !mult) return []
-    if (bands && bands.length && book.lower > 0 && book.upper > 0) return buildPriceGrid(book.lower, book.upper, bands, mult, 0)
-    const set = new Set<number>([...book.bids.keys(), ...book.asks.keys()])
-    return [...set].sort((a, b) => b - a)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book?.orderbookId, book?.lower, book?.upper, bands, mult, bands?.length ? 0 : book?.version])
-  const rowOf = useMemo(() => new Map(grid.map((p, i) => [p, i])), [grid])
-
   // Kendi emirlerim: fiyat → taraf
   const own = useMemo(() => {
     const buy = new Map<number, OwnLevel>()
@@ -101,6 +99,18 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
     }
     return { buy, sell }
   }, [data.orders, sym, mult])
+
+  // Fiyat ızgarası (tam sayı, büyükten küçüğe). Boş kademeler kapalıysa ya da kademe tablosu yoksa
+  // yalnızca dolu seviyeler (derinlik + kendi emirlerim).
+  const fullGrid = showEmpty && !!bands?.length && !!book && book.lower > 0 && book.upper > 0
+  const grid = useMemo(() => {
+    if (!book || !mult) return []
+    if (fullGrid) return buildPriceGrid(book.lower, book.upper, bands!, mult, 0)
+    const set = new Set<number>([...book.bids.keys(), ...book.asks.keys(), ...own.buy.keys(), ...own.sell.keys()])
+    return [...set].sort((a, b) => b - a)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book?.orderbookId, book?.lower, book?.upper, bands, mult, fullGrid, fullGrid ? 0 : book?.version, fullGrid ? null : own])
+  const rowOf = useMemo(() => new Map(grid.map((p, i) => [p, i])), [grid])
 
   // ---------------- Kaydırma / otomatik ortalama ----------------
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -145,12 +155,12 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
   const centeredFor = useRef<string>('')
   useEffect(() => {
     if (!book || !grid.length) return
-    const key = `${book.orderbookId}|${grid.length}`
+    const key = fullGrid ? `${book.orderbookId}|${grid.length}` : `${book.orderbookId}|dolu`
     if (centeredFor.current !== key) {
       centeredFor.current = key
       center()
     }
-  }, [book, grid, center])
+  }, [book, grid, center, fullGrid])
   const centerRef = useRef(center)
   useEffect(() => {
     centerRef.current = center
@@ -294,7 +304,15 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
     const ask = book?.asks.get(k)
     const ob = own.buy.get(k)
     const os = own.sell.get(k)
-    const cls = ['ld-row', k === bestBidK ? 'best-bid' : '', k === bestAskK ? 'best-ask' : '', drag?.active && drag.over === k ? 'drop' : '']
+    const hv = hover?.k === k ? hover.side : undefined
+    const cls = [
+      'ld-row',
+      k === bestBidK ? 'best-bid' : '',
+      k === bestAskK ? 'best-ask' : '',
+      hv !== undefined && !drag?.active ? 'hover' : '',
+      drag?.active && drag.over === k ? 'drop' : '',
+    ]
+    const preview = (side: 'B' | 'S') => (hv === side && qtyOk && !drag ? qty : undefined)
     const sideOf = (col: number): 'B' | 'S' => (col <= 1 ? 'B' : 'S')
     rows.push(
       <div
@@ -308,21 +326,21 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
           void sendOrder(sideOf(col), k)
         }}
       >
-        <OwnCell side="B" level={ob} onCancel={() => ob && void cancelOrders(ob.orders)} onDragStart={(x, y) => setDrag({ side: 'B', from: k, over: null, active: false, x, y })} />
-        <div data-col={1} className="ld-cell ld-bid">
+        <OwnCell side="B" level={ob} preview={preview('B')} onCancel={() => ob && void cancelOrders(ob.orders)} onDragStart={(x, y) => setDrag({ side: 'B', from: k, over: null, active: false, x, y })} />
+        <div data-col={1} className={`ld-cell ld-bid ${bid ? 'has' : ''}`}>
           {bid && <span className="ld-bar bid" style={{ width: `${(bid.qty / maxQty) * 100}%` }} />}
-          {bid && <span className="ld-q">{fmtNumber(bid.qty, 0)}</span>}
           {bid && bid.count > 0 && <span className="ld-cnt">{bid.count}</span>}
+          {bid && <span className="ld-q">{fmtNumber(bid.qty, 0)}</span>}
         </div>
         <div data-col={2} className="ld-cell ld-px">
           {pxText(k)}
         </div>
-        <div data-col={3} className="ld-cell ld-ask">
+        <div data-col={3} className={`ld-cell ld-ask ${ask ? 'has' : ''}`}>
           {ask && <span className="ld-bar ask" style={{ width: `${(ask.qty / maxQty) * 100}%` }} />}
-          {ask && ask.count > 0 && <span className="ld-cnt">{ask.count}</span>}
           {ask && <span className="ld-q">{fmtNumber(ask.qty, 0)}</span>}
+          {ask && ask.count > 0 && <span className="ld-cnt">{ask.count}</span>}
         </div>
-        <OwnCell side="S" level={os} onCancel={() => os && void cancelOrders(os.orders)} onDragStart={(x, y) => setDrag({ side: 'S', from: k, over: null, active: false, x, y })} />
+        <OwnCell side="S" level={os} preview={preview('S')} onCancel={() => os && void cancelOrders(os.orders)} onDragStart={(x, y) => setDrag({ side: 'S', from: k, over: null, active: false, x, y })} />
       </div>,
     )
   }
@@ -365,6 +383,20 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
           Onaysız
         </label>
       </div>
+      <div className="ld-toolbar2">
+        <button
+          className={`sp-btn ${showEmpty ? 'primary' : ''}`}
+          title={showEmpty ? 'Kapalıyken yalnız dolu fiyat kademeleri listelenir' : 'Tavandan tabana bütün fiyat kademelerini göster'}
+          onClick={() => {
+            setShowEmpty(!showEmpty)
+            persist({ showEmpty: !showEmpty })
+            centeredFor.current = ''
+            setPauseBoth(0)
+          }}
+        >
+          Boş kademeleri göster
+        </button>
+      </div>
       <div className="ld-subbar">
         <span className="ld-head-col">Alışım</span>
         <span className="ld-head-col">Alış</span>
@@ -381,25 +413,36 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
           <div className="placeholder muted">Derinlik bekleniyor…</div>
         ) : (
           <div ref={scrollRef} className="ld-scroll" onScroll={onScroll} onWheel={pauseAuto} onMouseDown={pauseAuto}>
-            <div className="ld-canvas" style={{ height: grid.length * ROW_H }}>
+            <div
+              className="ld-canvas"
+              style={{ height: grid.length * ROW_H }}
+              onMouseMove={(e) => {
+                const k = rowAt(e.clientY)
+                const col = Number((e.target as HTMLElement).closest('[data-col]')?.getAttribute('data-col'))
+                const side = col <= 1 ? 'B' : col >= 3 ? 'S' : null
+                if (k == null) return setHover(null)
+                if (hover?.k !== k || hover.side !== side) setHover({ k, side })
+              }}
+              onMouseLeave={() => setHover(null)}
+            >
               {rows}
             </div>
           </div>
         )}
       </div>
       <div className="ld-footer">
-        <button className="sp-btn ghost" disabled={!ownBuyTotal} onClick={() => void cancelSide('B')} title="Bu semboldeki bütün alış emirlerimi iptal et">
-          Alışları iptal{ownBuyTotal ? ` (${fmtNumber(ownBuyTotal, 0)})` : ''}
+        <button className="sp-btn ld-cx-buy" disabled={!ownBuyTotal} onClick={() => void cancelSide('B')} title={`Bu semboldeki bütün alış emirlerimi iptal et${ownBuyTotal ? ` (${fmtNumber(ownBuyTotal, 0)} lot)` : ''}`}>
+          Alışları iptal
         </button>
-        <button className="sp-btn ghost" disabled={!ownBuyTotal && !ownSellTotal} onClick={() => void cancelSide(null)}>
+        <button className="sp-btn ld-cx-all" disabled={!ownBuyTotal && !ownSellTotal} onClick={() => void cancelSide(null)}>
           Tümünü iptal
         </button>
-        <button className="sp-btn ghost" disabled={!ownSellTotal} onClick={() => void cancelSide('S')} title="Bu semboldeki bütün satış emirlerimi iptal et">
-          Satışları iptal{ownSellTotal ? ` (${fmtNumber(ownSellTotal, 0)})` : ''}
+        <button className="sp-btn ld-cx-sell" disabled={!ownSellTotal} onClick={() => void cancelSide('S')} title={`Bu semboldeki bütün satış emirlerimi iptal et${ownSellTotal ? ` (${fmtNumber(ownSellTotal, 0)} lot)` : ''}`}>
+          Satışları iptal
         </button>
         <div style={{ flex: 1 }} />
-        {book && book.vwap > 0 && <span className="muted num">VWAP {fmtNumber(book.vwap, digits)}</span>}
-        <button className="sp-btn ghost ld-center" onClick={() => {
+        {book && book.vwap > 0 && <span className="muted num ld-vwap">VWAP {fmtNumber(book.vwap, digits)}</span>}
+        <button className="sp-btn ld-center" onClick={() => {
             setPauseBoth(0)
             center()
           }} title="Fiyatı ortala ve otomatik ortalamayı sürdür">
@@ -425,11 +468,14 @@ export function Ladder({ api, params }: IDockviewPanelProps<LadderParams>) {
 function OwnCell({
   side,
   level,
+  preview,
   onCancel,
   onDragStart,
 }: {
   side: 'B' | 'S'
   level: OwnLevel | undefined
+  /** Fareyle gelinen satırda sağ tıkla gidecek miktar ("+5") */
+  preview?: number
   onCancel: () => void
   onDragStart: (x: number, y: number) => void
 }) {
@@ -444,9 +490,10 @@ function OwnCell({
       }}
       title={level ? `${level.orders.length} emir · sürükle: fiyat düzelt · ×: iptal` : undefined}
     >
+      {!level && preview != null && <span className="ld-badge preview">+{fmtNumber(preview, 0)}</span>}
       {level && (
         <>
-          <span className="ld-q">{fmtNumber(level.qty, 0)}</span>
+          <span className="ld-badge">{fmtNumber(level.qty, 0)}</span>
           <button
             className="ld-x"
             onClick={(e) => {
