@@ -58,6 +58,8 @@ cd web && npm run dev
 
 ## Prod build / deploy
 
+Ayrıntılı adımlar, systemd servisi, kontrol listesi ve geri alma: [docs/DEPLOY.md](docs/DEPLOY.md)
+
 ```bash
 cd web && npm run build                     # çıktı → spread_gw/SpreadGW/wwwroot
 cd spread_gw/SpreadGW && dotnet publish -c Release -o /opt/spread
