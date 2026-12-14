@@ -13,7 +13,7 @@ if [ ! -d "build" ]; then
 fi
 
 # build klasörüne git ve uygulamayı çalıştır
-cd build && ./spreadeng -l 3-12 --allow=0000:01:00.0  -- -date 2026-06-29
+cd build && ./spreadeng -l 3-12 --allow=0000:01:00.0  -- -date 2026-12-03
 
 
 # Uygulamanın çıkış kodu
