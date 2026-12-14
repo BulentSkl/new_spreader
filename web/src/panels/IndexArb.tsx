@@ -117,7 +117,7 @@ export function IndexArb({ api, params }: IDockviewPanelProps<IndexArbParams>) {
           return (
             <span className="idx-status">
               <span className={statusClass(r.status)}>{STATUS_TEXT[r.status] ?? r.status}</span>
-              {r.params?.dry_run && <span className="sp-badge accent">DRY</span>}
+              {r.params?.dry_run && <span className="sp-badge warn">DRY</span>}
               {r.report?.close_only && <span className="sp-badge warn" title="Yalnızca kapanış">CO</span>}
             </span>
           )

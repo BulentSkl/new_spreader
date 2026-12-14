@@ -1,41 +1,57 @@
 /*
- * Spread dark tema — tüm renkler buradaki token'lardan türetilir.
- * dockview (.dockview-theme-spread) ve AG Grid (agTheme.ts) aynı token'ları kullanır.
+ * SPREAD TT görünümü. Renkler tt-themes.css'teki 6 temadan gelir (kök elemanda .th-<tema>).
+ * Aşağıdaki --sp-* adları uygulamanın kullandığı anlamsal takma adlardır; hepsi tema token'ına bağlıdır,
+ * bu dosyalarda ve bileşenlerde sabit renk yazılmaz.
  */
 :root {
   color-scheme: dark;
 
   /* Yüzeyler */
-  --sp-bg: #0b0e14;            /* uygulama zemini / panel aralıkları */
-  --sp-surface: #11151d;       /* panel içi */
-  --sp-surface-2: #161b24;     /* başlık/şerit, grid header */
-  --sp-surface-3: #1d2330;     /* hover, input */
-  --sp-border: #232a36;
-  --sp-border-strong: #2e3646;
+  --sp-bg: var(--ws);            /* çalışma alanı / panel aralıkları */
+  --sp-surface: var(--pn);       /* panel içi */
+  --sp-surface-2: var(--hd);     /* tablo başlığı, şerit, alt bar */
+  --sp-surface-3: var(--hv);     /* hover, açık satır */
+  --sp-input: var(--in);
+  --sp-border: var(--b1);
+  --sp-border-strong: var(--b2);
 
   /* Metin */
-  --sp-text: #d7dce4;
-  --sp-text-muted: #8b93a3;
-  --sp-text-dim: #5d6576;
+  --sp-text: var(--t1);
+  --sp-text-2: var(--t2);
+  --sp-text-muted: var(--t3);
+  --sp-text-dim: var(--t4);
 
   /* Vurgu & durum */
-  --sp-accent: #7c5cff;
-  --sp-accent-soft: rgba(124, 92, 255, 0.18);
-  --sp-up: #22c55e;
-  --sp-up-soft: rgba(34, 197, 94, 0.16);
-  --sp-down: #ef4444;
-  --sp-down-soft: rgba(239, 68, 68, 0.16);
-  --sp-warn: #f5a524;
-  --sp-info: #38bdf8;
+  --sp-accent: var(--fc);
+  --sp-on-accent: var(--onfc);
+  --sp-accent-soft: color-mix(in srgb, var(--fc) 22%, transparent);
+  --sp-up: var(--ok);
+  --sp-up-soft: color-mix(in srgb, var(--ok) 18%, transparent);
+  --sp-down: var(--er);
+  --sp-down-soft: color-mix(in srgb, var(--er) 18%, transparent);
+  --sp-warn: var(--wn);
+  --sp-info: var(--inf);
+  --sp-shadow: var(--shadow);
 
-  /* Tipografi */
-  --sp-font: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --sp-font-mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", ui-monospace, monospace;
-  --sp-font-size: 13px;
-  --sp-radius: 4px;
+  /* Alış / satış */
+  --sp-buy: var(--bc);
+  --sp-buy-text: var(--bt);
+  --sp-on-buy: var(--btc);
+  --sp-sell: var(--ac);
+  --sp-sell-text: var(--at);
+  --sp-on-sell: var(--atc);
 
-  --sp-topbar-height: 40px;
+  /* Tipografi: her yerde Roboto, rakamlar tabular-nums */
+  --sp-font: var(--fsans);
+  --sp-font-mono: var(--fsans);
+  --sp-font-size: var(--fs);
+  --sp-radius: var(--radius);
+
+  --sp-topbar-height: 34px;
 }
+
+/* Açık temalarda tarayıcı kontrolleri (kaydırma çubuğu, select) açık çizilsin */
+.th-ttklasik, .th-beyaz { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -55,7 +71,7 @@ body {
 
 button, input, select { font: inherit; color: inherit; }
 
-.num { font-family: var(--sp-font-mono); font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; font-weight: var(--w-orta); }
 .up { color: var(--sp-up); }
 .down { color: var(--sp-down); }
 .muted { color: var(--sp-text-muted); }
@@ -63,48 +79,49 @@ button, input, select { font: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--sp-border-strong); border-radius: 5px; border: 2px solid var(--sp-surface); }
-::-webkit-scrollbar-thumb:hover { background: #3c4558; }
+::-webkit-scrollbar-thumb:hover { background: var(--b3); }
 
 /* ---------- Ortak kontroller ---------- */
 .sp-btn {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 28px; padding: 0 10px;
-  background: var(--sp-surface-3); border: 1px solid var(--sp-border-strong);
+  height: 24px; padding: 0 10px;
+  background: var(--sp-input); border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius); cursor: pointer; white-space: nowrap;
 }
-.sp-btn:hover { border-color: #46506a; background: #232a39; }
+.sp-btn:hover { border-color: var(--b3); background: var(--sp-surface-3); }
 .sp-btn:disabled { opacity: .5; cursor: default; }
-.sp-btn.primary { background: var(--sp-accent); border-color: var(--sp-accent); color: #fff; }
+.sp-btn.primary { background: var(--sp-accent); border-color: var(--sp-accent); color: var(--sp-on-accent); }
 .sp-btn.primary:hover { filter: brightness(1.1); }
 .sp-btn.ghost { background: transparent; border-color: transparent; }
 .sp-btn.ghost:hover { background: var(--sp-surface-3); }
 
 .sp-input {
-  height: 32px; padding: 0 10px; width: 100%;
-  background: var(--sp-bg); border: 1px solid var(--sp-border-strong);
+  height: 26px; padding: 0 8px; width: 100%;
+  background: var(--sp-input); border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius); outline: none;
 }
 .sp-input:focus { border-color: var(--sp-accent); }
 
 .sp-badge {
   display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
-  border-radius: 3px; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+  border-radius: var(--sp-radius); font-size: 11px; font-weight: var(--w-orta); letter-spacing: .02em;
+  background: var(--fb); color: var(--fbt); border: 1px solid transparent;
 }
 .sp-badge.up { background: var(--sp-up-soft); color: var(--sp-up); }
 .sp-badge.down { background: var(--sp-down-soft); color: var(--sp-down); }
-.sp-badge.warn { background: rgba(245,165,36,.16); color: var(--sp-warn); }
-.sp-badge.accent { background: var(--sp-accent-soft); color: #b6a4ff; }
+.sp-badge.warn { background: var(--wnbg); color: var(--wn); border-color: var(--wnbd); }
+.sp-badge.admin { background: var(--wkbg); color: var(--wk); border-color: var(--wkbd); }
 
 /* ---------- Menü (açılır) ---------- */
 .sp-menu {
   position: absolute; z-index: 2000; min-width: 220px; padding: 4px;
-  background: var(--sp-surface-2); border: 1px solid var(--sp-border-strong);
-  border-radius: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  background: var(--mn); border: 1px solid var(--sp-border-strong);
+  border-radius: var(--sp-radius); box-shadow: var(--sp-shadow);
 }
 .sp-menu-label { padding: 6px 10px 4px; font-size: 11px; color: var(--sp-text-dim); text-transform: uppercase; letter-spacing: .06em; }
 .sp-menu-item {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  width: 100%; padding: 6px 10px; border: 0; background: none; border-radius: 4px;
+  width: 100%; padding: 5px 10px; border: 0; background: none; border-radius: var(--sp-radius);
   text-align: left; cursor: pointer;
 }
 .sp-menu-item:hover { background: var(--sp-surface-3); }
@@ -113,18 +130,17 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- dockview teması ---------- */
 .dockview-theme-spread {
-  color-scheme: dark;
   --dv-paneview-active-outline-color: var(--sp-accent);
-  --dv-tabs-and-actions-container-font-size: 13px;
-  --dv-tabs-and-actions-container-height: 34px;
-  --dv-drag-over-background-color: rgba(124, 92, 255, 0.18);
+  --dv-tabs-and-actions-container-font-size: var(--fs);
+  --dv-tabs-and-actions-container-height: 28px;
+  --dv-drag-over-background-color: var(--sp-accent-soft);
   --dv-drag-over-border-color: var(--sp-accent);
   --dv-drag-over-border: 1px solid var(--sp-accent);
-  --dv-edge-dock-indicator-color: rgba(124, 92, 255, 0.9);
+  --dv-edge-dock-indicator-color: var(--sp-accent);
   --dv-edge-drop-strip-size: 8px;
   --dv-tabs-container-scrollbar-color: var(--sp-border-strong);
-  --dv-icon-hover-background-color: var(--sp-surface-3);
-  --dv-floating-box-shadow: 0 16px 40px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.35);
+  --dv-icon-hover-background-color: color-mix(in srgb, var(--tlta) 15%, transparent);
+  --dv-floating-box-shadow: var(--sp-shadow);
   --dv-floating-border: 1px solid var(--sp-border-strong);
   --dv-floating-group-border: 1px solid var(--sp-border-strong);
   --dv-floating-titlebar-height: 10px;
@@ -142,23 +158,23 @@ button, input, select { font: inherit; color: inherit; }
   --dv-spacing-padding: 0px;
   --dv-tab-border-radius: 0px;
   --dv-sash-border-radius: 0px;
-  --dv-dropdown-border-radius: 4px;
+  --dv-dropdown-border-radius: var(--sp-radius);
   --dv-tab-close-icon-size: inherit;
 
   --dv-group-view-background-color: var(--sp-surface);
-  --dv-tabs-and-actions-container-background-color: var(--sp-surface-2);
-  --dv-activegroup-visiblepanel-tab-background-color: var(--sp-surface);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--sp-surface-2);
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--sp-surface);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--sp-surface-2);
-  --dv-tab-divider-color: var(--sp-border);
-  --dv-activegroup-visiblepanel-tab-color: var(--sp-text);
-  --dv-activegroup-hiddenpanel-tab-color: var(--sp-text-muted);
-  --dv-inactivegroup-visiblepanel-tab-color: var(--sp-text-muted);
-  --dv-inactivegroup-hiddenpanel-tab-color: var(--sp-text-dim);
+  --dv-tabs-and-actions-container-background-color: var(--tl);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--tl);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--tl);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--tl);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--tl);
+  --dv-tab-divider-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--tlta);
+  --dv-activegroup-hiddenpanel-tab-color: var(--tlt);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--tlta);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--tlt);
   --dv-separator-border: var(--sp-bg);
   --dv-paneview-header-border-color: var(--sp-border);
-  --dv-context-menu-background-color: var(--sp-surface-2);
+  --dv-context-menu-background-color: var(--mn);
   --dv-context-menu-color: var(--sp-text);
   --dv-scrollbar-background-color: var(--sp-border-strong);
 }
@@ -167,4 +183,4 @@ button, input, select { font: inherit; color: inherit; }
 .dockview-theme-spread .dv-groupview { border: 1px solid var(--sp-border); }
 .dockview-theme-spread .dv-tab { padding: 0 6px 0 12px; }
 .dockview-theme-spread .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--sp-accent); }
-.dockview-theme-spread .dv-inactive-group .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--sp-border-strong); }
+.dockview-theme-spread .dv-inactive-group .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--tlt); }

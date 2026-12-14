@@ -13,6 +13,7 @@ const paths: Record<string, string> = {
   close: 'M6 6l12 12M18 6L6 18',
   save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
   info: 'M12 8h.01M11 12h1v5h1M12 21a9 9 0 100-18 9 9 0 000 18z',
+  check: 'M5 12l5 5 9-10',
 }
 
 export function Icon({ name, size = 14 }: { name: keyof typeof paths | string; size?: number }) {

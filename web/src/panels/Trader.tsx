@@ -154,7 +154,7 @@ const TraderRow = memo(function TraderRow({
       <div className="trader-line">
         <span className="trader-name num" title={`${row.spotSymbol} / ${row.futureSymbol}`}>
           {pairDisplayName(row)}
-          {row.pairType === 1 && <span className="sp-badge accent">CAL</span>}
+          {row.pairType === 1 && <span className="sp-badge">CAL</span>}
         </span>
         {QUOTES.map((q) => (
           <button

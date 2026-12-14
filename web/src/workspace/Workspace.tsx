@@ -1,20 +1,21 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { DockviewReact, type DockviewReadyEvent, type IWatermarkPanelProps, type DockviewTheme } from 'dockview-react'
 import { DOCK_COMPONENTS, visiblePanels } from './panelRegistry'
 import { GroupActions } from './GroupActions'
 import { useLayout } from './layoutStore'
 import { addPanelOfType } from './defaultLayout'
 import { useSession } from '../stores/session'
+import { isDarkTheme, useTheme } from '../stores/theme'
 
-const spreadTheme: DockviewTheme = {
+const spreadTheme = (dark: boolean): DockviewTheme => ({
   name: 'spread',
   className: 'dockview-theme-spread',
-  colorScheme: 'dark',
+  colorScheme: dark ? 'dark' : 'light',
   gap: 3,
   dndOverlayMounting: 'absolute',
   dndPanelOverlay: 'group',
   dndTabIndicator: 'line',
-}
+})
 
 /** Boş grup / boş çalışma alanı: hızlı panel ekleme */
 function Watermark({ containerApi }: IWatermarkPanelProps) {
@@ -40,6 +41,8 @@ export function Workspace() {
   const attach = useLayout((s) => s.attach)
   const markDirty = useLayout((s) => s.markDirty)
   const disposers = useRef<(() => void)[]>([])
+  const dark = useTheme((s) => isDarkTheme(s.theme))
+  const dvTheme = useMemo(() => spreadTheme(dark), [dark])
 
   const onReady = useCallback(
     (e: DockviewReadyEvent) => {
@@ -67,7 +70,7 @@ export function Workspace() {
   return (
     <div className="workspace">
       <DockviewReact
-        theme={spreadTheme}
+        theme={dvTheme}
         components={DOCK_COMPONENTS}
         rightHeaderActionsComponent={GroupActions}
         watermarkComponent={Watermark}
