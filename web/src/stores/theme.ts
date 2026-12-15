@@ -22,13 +22,21 @@ const LOCAL_KEY = 'spread.theme'
 const isTheme = (v: unknown): v is ThemeId => THEMES.some((t) => t.id === v)
 export const isDarkTheme = (id: ThemeId) => THEMES.find((t) => t.id === id)!.dark
 
-/** Kök elemana tema sınıfını ve AG Grid'in açık/koyu modunu uygular. */
-function apply(id: ThemeId) {
-  const root = document.documentElement
+/**
+ * Bir belgenin kök elemanına tema sınıfını ve AG Grid'in açık/koyu modunu uygular.
+ * Pop-out pencereler ayrı belgedir: dockview stil sayfalarını kopyalar ama kök sınıfını kopyalamaz,
+ * bu yüzden onlara da ayrıca uygulanır (Workspace).
+ */
+export function applyThemeTo(doc: Document, id: ThemeId) {
+  const root = doc.documentElement
   for (const t of THEMES) root.classList.remove(`th-${t.id}`)
   root.classList.add(`th-${id}`)
   // AG Grid colorSchemeVariable bu özniteliği okur
-  document.body.dataset.agThemeMode = isDarkTheme(id) ? 'dark' : 'light'
+  doc.body.dataset.agThemeMode = isDarkTheme(id) ? 'dark' : 'light'
+}
+
+function apply(id: ThemeId) {
+  applyThemeTo(document, id)
   try {
     localStorage.setItem(LOCAL_KEY, id)
   } catch {
