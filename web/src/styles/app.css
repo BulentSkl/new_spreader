@@ -138,6 +138,22 @@
 .mini.danger { color: var(--sp-down); border-color: color-mix(in srgb, var(--sp-down) 45%, transparent); }
 .mini.danger:hover { background: var(--sp-down-soft); }
 .row-actions { display: inline-flex; gap: 4px; }
+.mini.ok { color: var(--sp-up); border-color: color-mix(in srgb, var(--sp-up) 45%, transparent); padding: 0 5px; }
+.mini.ok:hover:not(:disabled) { background: var(--sp-up-soft); }
+.mini:disabled { opacity: .5; cursor: default; }
+/* Tickets › Px satır içi düzeltme */
+.px-edit-trigger { cursor: pointer; border-bottom: 1px dashed var(--sp-border-strong); }
+.px-edit-trigger:hover { border-bottom-color: var(--sp-text); }
+.px-edit { display: flex; align-items: center; gap: 3px; height: 100%; }
+.px-edit .sp-input { flex: 1; min-width: 0; height: 20px; padding: 0 4px; text-align: right; }
+.px-spin { display: flex; flex-direction: column; height: 20px; }
+.px-spin button {
+  flex: 1; width: 16px; padding: 0; font-size: 7px; line-height: 1; cursor: pointer;
+  background: var(--sp-input); border: 1px solid var(--sp-border-strong); color: var(--sp-text);
+}
+.px-spin button:first-child { border-radius: var(--sp-radius) var(--sp-radius) 0 0; border-bottom: none; }
+.px-spin button:last-child { border-radius: 0 0 var(--sp-radius) var(--sp-radius); }
+.px-spin button:hover:not(:disabled) { border-color: var(--b3); }
 
 .sp-btn.danger { background: var(--sp-sell); border-color: var(--sp-sell); color: var(--sp-on-sell); }
 .sp-btn.danger-outline { background: transparent; border-color: var(--sp-down); color: var(--sp-down); }

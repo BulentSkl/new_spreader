@@ -48,7 +48,7 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
   const symbols = useMarket((s) => s.symbols)
   const [tab, setTab] = useState<Tab>(params.tab ?? 'tickets')
   const [hideDone, setHideDone] = useState(params.hideDone ?? false)
-  const [edit, setEdit] = useState<{ kind: 'ticket'; t: Ticket } | { kind: 'order'; o: Order } | null>(null)
+  const [edit, setEdit] = useState<{ kind: 'order'; o: Order } | null>(null)
   const gridRef = useRef<GridApi | null>(null)
 
   const persist = useCallback((p: Partial<OmsParams>) => api.updateParameters({ ...api.getParameters(), ...p }), [api])
@@ -124,7 +124,18 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
       { field: 'quantity', headerName: 'Lot', initialWidth: 70, type: 'numeric', cellClass: 'num' },
       { field: 'cumQty', headerName: 'Gerç.', initialWidth: 70, type: 'numeric', cellClass: 'num' },
       { field: 'leavesQty', headerName: 'Kalan', initialWidth: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'spread', headerName: 'Px', initialWidth: 72, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(0) },
+      {
+        field: 'spread',
+        headerName: 'Px',
+        initialWidth: 120,
+        type: 'numeric',
+        cellClass: 'num',
+        valueFormatter: fmtNum(0),
+        cellRenderer: (p: ICellRendererParams<Ticket>) =>
+          p.data && accountId != null ? <PxCell accountId={accountId} t={p.data} text={p.valueFormatted ?? ''} /> : p.valueFormatted,
+        // Düzenleme kutusundayken tuşları grid'e bırakma (Enter/ok tuşları/Esc input'a ait)
+        suppressKeyboardEvent: (p) => (p.event.target as HTMLElement).tagName === 'INPUT',
+      },
       { field: 'avgSpread', headerName: 'Ort. Px', initialWidth: 80, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(1) },
       {
         colId: 'curSpread',
@@ -141,19 +152,16 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
       {
         colId: 'act',
         headerName: '',
-        initialWidth: 124,
+        initialWidth: 70,
         initialPinned: 'right',
         sortable: false,
         cellRenderer: (p: ICellRendererParams<Ticket>) =>
           p.data && !DONE_TICKET.has(p.data.status) && p.data.leavesQty > 0 ? (
-            <span className="row-actions">
-              <button className="mini" onClick={() => setEdit({ kind: 'ticket', t: p.data! })}>Düzelt</button>
-              <button className="mini danger" onClick={() => void cancelTicket(p.data!)}>İptal</button>
-            </span>
+            <button className="mini danger" onClick={() => void cancelTicket(p.data!)}>İptal</button>
           ) : null,
       },
     ],
-    [cancelTicket],
+    [cancelTicket, accountId],
   )
 
   const orderCols = useMemo<ColDef<Order>[]>(
@@ -313,9 +321,6 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
           <AgGridReact<StopOrder> key="s" {...common} rowData={stops} columnDefs={stopCols} getRowId={(p) => String(p.data.stopOrderId)} />
         )}
       </div>
-      {edit?.kind === 'ticket' && accountId != null && (
-        <ReplaceTicketDialog accountId={accountId} t={edit.t} onClose={() => setEdit(null)} />
-      )}
       {edit?.kind === 'order' && accountId != null && (
         <ReplaceOrderDialog accountId={accountId} o={edit.o} onClose={() => setEdit(null)} />
       )}
@@ -323,25 +328,117 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
   )
 }
 
-function ReplaceTicketDialog({ accountId, t, onClose }: { accountId: number; t: Ticket; onClose: () => void }) {
-  const [spread, setSpread] = useState(String(t.spread))
+/**
+ * Tickets › Px: açık ticket'ta tıklayınca satır içinde düzenlenir. ▲/▼ butonları (basılı tutunca tekrarlar)
+ * ve ok tuşları 1 adım (Shift ile 10) değiştirir. ✓ veya Enter gönderir, Esc veya odak kaybı vazgeçer.
+ * Ticket bu arada biterse düzenleme kapanır.
+ */
+function PxCell({ accountId, t, text }: { accountId: number; t: Ticket; text: string }) {
+  const editable = !DONE_TICKET.has(t.status) && t.leavesQty > 0
+  const [value, setValue] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!editable) setValue(null)
+  }, [editable])
+
+  const bump = (v: string | null, dir: 1 | -1, big: boolean) => {
+    const n = Number((v ?? '').trim().replace(',', '.'))
+    const base = (v ?? '').trim() !== '' && Number.isFinite(n) ? n : t.spread
+    return String(Math.round((base + dir * (big ? 10 : 1)) * 1e6) / 1e6)
+  }
+
+  // Butona basılı tutunca tekrar eder
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const stopHold = () => clearTimeout(hold.current)
+  const startHold = (dir: 1 | -1, big: boolean) => {
+    setValue((v) => bump(v, dir, big))
+    const again = (delay: number) => {
+      hold.current = setTimeout(() => {
+        setValue((v) => bump(v, dir, big))
+        again(60)
+      }, delay)
+    }
+    again(400)
+  }
+  useEffect(() => stopHold, [])
+
+  if (value === null || !editable)
+    return editable ? (
+      <span className="px-edit-trigger" title="Düzeltmek için tıklayın" onClick={() => setValue(String(t.spread))}>
+        {text}
+      </span>
+    ) : (
+      <>{text}</>
+    )
+
+  const submit = async () => {
+    const v = Number(value.trim().replace(',', '.'))
+    if (value.trim() === '' || !Number.isFinite(v)) return
+    if (v === t.spread) return setValue(null)
+    setBusy(true)
+    try {
+      const r = await commands.replaceTicket(accountId, t.ticketId, v)
+      if (r.ok) setValue(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const valid = value.trim() !== '' && Number.isFinite(Number(value.trim().replace(',', '.')))
+  const step = (dir: 1 | -1, big: boolean) => setValue((v) => bump(v, dir, big))
+
   return (
-    <FormDialog
-      title={`Ticket düzelt — ${t.ticker} ${t.side}`}
-      okText="Gönder"
-      onCancel={onClose}
-      onOk={async () => {
-        const v = Number(spread)
-        if (!Number.isFinite(v)) throw new Error('Geçerli bir spread girin')
-        const r = await commands.replaceTicket(accountId, t.ticketId, v)
-        if (r.ok) onClose()
-      }}
-    >
-      <label>
-        Yeni spread (mevcut: {t.spread})
-        <input className="sp-input num" autoFocus value={spread} onChange={(e) => setSpread(e.target.value)} />
-      </label>
-    </FormDialog>
+    <span className="px-edit">
+      <input
+        className="sp-input num"
+        autoFocus
+        onFocus={(e) => e.target.select()}
+        value={value}
+        disabled={busy}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') void submit()
+          else if (e.key === 'Escape') setValue(null)
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            step(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey)
+          }
+        }}
+        onBlur={() => {
+          stopHold()
+          if (!busy) setValue(null)
+        }}
+      />
+      <span className="px-spin">
+        {([1, -1] as const).map((dir) => (
+          <button
+            key={dir}
+            tabIndex={-1}
+            disabled={busy}
+            title={dir === 1 ? 'Artır (↑, Shift: 10)' : 'Azalt (↓, Shift: 10)'}
+            onMouseDown={(e) => {
+              e.preventDefault() // odak input'ta kalsın
+              if (e.button === 0) startHold(dir, e.shiftKey)
+            }}
+            onMouseUp={stopHold}
+            onMouseLeave={stopHold}
+          >
+            {dir === 1 ? '▲' : '▼'}
+          </button>
+        ))}
+      </span>
+      <button
+        className="mini ok"
+        title="Onayla (Enter)"
+        disabled={busy || !valid}
+        // Tıklama input'un blur'u ile düzenlemeyi kapatmasın
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => void submit()}
+      >
+        ✓
+      </button>
+    </span>
   )
 }
 
