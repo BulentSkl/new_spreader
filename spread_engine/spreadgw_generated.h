@@ -51,6 +51,9 @@ struct LadderSubscribeBuilder;
 struct LadderUnsubscribe;
 struct LadderUnsubscribeBuilder;
 
+struct IndexValue;
+struct IndexValueBuilder;
+
 struct Envelope;
 struct EnvelopeBuilder;
 
@@ -99,11 +102,12 @@ enum MessageContent : uint8_t {
   MessageContent_LadderSubscribe = 17,
   MessageContent_LadderUnsubscribe = 18,
   MessageContent_GenericMsg = 19,
+  MessageContent_IndexValue = 20,
   MessageContent_MIN = MessageContent_NONE,
-  MessageContent_MAX = MessageContent_GenericMsg
+  MessageContent_MAX = MessageContent_IndexValue
 };
 
-inline const MessageContent (&EnumValuesMessageContent())[20] {
+inline const MessageContent (&EnumValuesMessageContent())[21] {
   static const MessageContent values[] = {
     MessageContent_NONE,
     MessageContent_MarketTime,
@@ -124,13 +128,14 @@ inline const MessageContent (&EnumValuesMessageContent())[20] {
     MessageContent_LadderDelta,
     MessageContent_LadderSubscribe,
     MessageContent_LadderUnsubscribe,
-    MessageContent_GenericMsg
+    MessageContent_GenericMsg,
+    MessageContent_IndexValue
   };
   return values;
 }
 
 inline const char * const *EnumNamesMessageContent() {
-  static const char * const names[21] = {
+  static const char * const names[22] = {
     "NONE",
     "MarketTime",
     "MarketData",
@@ -151,13 +156,14 @@ inline const char * const *EnumNamesMessageContent() {
     "LadderSubscribe",
     "LadderUnsubscribe",
     "GenericMsg",
+    "IndexValue",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameMessageContent(MessageContent e) {
-  if (::flatbuffers::IsOutRange(e, MessageContent_NONE, MessageContent_GenericMsg)) return "";
+  if (::flatbuffers::IsOutRange(e, MessageContent_NONE, MessageContent_IndexValue)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesMessageContent()[index];
 }
@@ -240,6 +246,10 @@ template<> struct MessageContentTraits<spreadgw::LadderUnsubscribe> {
 
 template<> struct MessageContentTraits<spreadgw::GenericMsg> {
   static const MessageContent enum_value = MessageContent_GenericMsg;
+};
+
+template<> struct MessageContentTraits<spreadgw::IndexValue> {
+  static const MessageContent enum_value = MessageContent_IndexValue;
 };
 
 template <bool B = false>
@@ -1153,6 +1163,178 @@ inline ::flatbuffers::Offset<LadderUnsubscribe> CreateLadderUnsubscribe(
   return builder_.Finish();
 }
 
+struct IndexValue FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef IndexValueBuilder Builder;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_NAME = 4,
+    VT_LAST = 6,
+    VT_BID = 8,
+    VT_ASK = 10,
+    VT_MID = 12,
+    VT_DIVISOR = 14,
+    VT_COMPONENTS = 16,
+    VT_UNRESOLVED = 18,
+    VT_MISSING_BID = 20,
+    VT_MISSING_ASK = 22,
+    VT_MISSING_LAST = 24
+  };
+  const ::flatbuffers::String *name() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
+  }
+  double last() const {
+    return GetField<double>(VT_LAST, 0.0);
+  }
+  double bid() const {
+    return GetField<double>(VT_BID, 0.0);
+  }
+  double ask() const {
+    return GetField<double>(VT_ASK, 0.0);
+  }
+  double mid() const {
+    return GetField<double>(VT_MID, 0.0);
+  }
+  double divisor() const {
+    return GetField<double>(VT_DIVISOR, 0.0);
+  }
+  int32_t components() const {
+    return GetField<int32_t>(VT_COMPONENTS, 0);
+  }
+  int32_t unresolved() const {
+    return GetField<int32_t>(VT_UNRESOLVED, 0);
+  }
+  int32_t missing_bid() const {
+    return GetField<int32_t>(VT_MISSING_BID, 0);
+  }
+  int32_t missing_ask() const {
+    return GetField<int32_t>(VT_MISSING_ASK, 0);
+  }
+  int32_t missing_last() const {
+    return GetField<int32_t>(VT_MISSING_LAST, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_NAME) &&
+           verifier.VerifyString(name()) &&
+           VerifyField<double>(verifier, VT_LAST, 8) &&
+           VerifyField<double>(verifier, VT_BID, 8) &&
+           VerifyField<double>(verifier, VT_ASK, 8) &&
+           VerifyField<double>(verifier, VT_MID, 8) &&
+           VerifyField<double>(verifier, VT_DIVISOR, 8) &&
+           VerifyField<int32_t>(verifier, VT_COMPONENTS, 4) &&
+           VerifyField<int32_t>(verifier, VT_UNRESOLVED, 4) &&
+           VerifyField<int32_t>(verifier, VT_MISSING_BID, 4) &&
+           VerifyField<int32_t>(verifier, VT_MISSING_ASK, 4) &&
+           VerifyField<int32_t>(verifier, VT_MISSING_LAST, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct IndexValueBuilder {
+  typedef IndexValue Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
+    fbb_.AddOffset(IndexValue::VT_NAME, name);
+  }
+  void add_last(double last) {
+    fbb_.AddElement<double>(IndexValue::VT_LAST, last, 0.0);
+  }
+  void add_bid(double bid) {
+    fbb_.AddElement<double>(IndexValue::VT_BID, bid, 0.0);
+  }
+  void add_ask(double ask) {
+    fbb_.AddElement<double>(IndexValue::VT_ASK, ask, 0.0);
+  }
+  void add_mid(double mid) {
+    fbb_.AddElement<double>(IndexValue::VT_MID, mid, 0.0);
+  }
+  void add_divisor(double divisor) {
+    fbb_.AddElement<double>(IndexValue::VT_DIVISOR, divisor, 0.0);
+  }
+  void add_components(int32_t components) {
+    fbb_.AddElement<int32_t>(IndexValue::VT_COMPONENTS, components, 0);
+  }
+  void add_unresolved(int32_t unresolved) {
+    fbb_.AddElement<int32_t>(IndexValue::VT_UNRESOLVED, unresolved, 0);
+  }
+  void add_missing_bid(int32_t missing_bid) {
+    fbb_.AddElement<int32_t>(IndexValue::VT_MISSING_BID, missing_bid, 0);
+  }
+  void add_missing_ask(int32_t missing_ask) {
+    fbb_.AddElement<int32_t>(IndexValue::VT_MISSING_ASK, missing_ask, 0);
+  }
+  void add_missing_last(int32_t missing_last) {
+    fbb_.AddElement<int32_t>(IndexValue::VT_MISSING_LAST, missing_last, 0);
+  }
+  explicit IndexValueBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<IndexValue> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<IndexValue>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<IndexValue> CreateIndexValue(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::String> name = 0,
+    double last = 0.0,
+    double bid = 0.0,
+    double ask = 0.0,
+    double mid = 0.0,
+    double divisor = 0.0,
+    int32_t components = 0,
+    int32_t unresolved = 0,
+    int32_t missing_bid = 0,
+    int32_t missing_ask = 0,
+    int32_t missing_last = 0) {
+  IndexValueBuilder builder_(_fbb);
+  builder_.add_divisor(divisor);
+  builder_.add_mid(mid);
+  builder_.add_ask(ask);
+  builder_.add_bid(bid);
+  builder_.add_last(last);
+  builder_.add_missing_last(missing_last);
+  builder_.add_missing_ask(missing_ask);
+  builder_.add_missing_bid(missing_bid);
+  builder_.add_unresolved(unresolved);
+  builder_.add_components(components);
+  builder_.add_name(name);
+  return builder_.Finish();
+}
+
+inline ::flatbuffers::Offset<IndexValue> CreateIndexValueDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const char *name = nullptr,
+    double last = 0.0,
+    double bid = 0.0,
+    double ask = 0.0,
+    double mid = 0.0,
+    double divisor = 0.0,
+    int32_t components = 0,
+    int32_t unresolved = 0,
+    int32_t missing_bid = 0,
+    int32_t missing_ask = 0,
+    int32_t missing_last = 0) {
+  auto name__ = name ? _fbb.CreateString(name) : 0;
+  return spreadgw::CreateIndexValue(
+      _fbb,
+      name__,
+      last,
+      bid,
+      ask,
+      mid,
+      divisor,
+      components,
+      unresolved,
+      missing_bid,
+      missing_ask,
+      missing_last);
+}
+
 struct Envelope FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef EnvelopeBuilder Builder;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
@@ -1230,6 +1412,9 @@ struct Envelope FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const spreadgw::GenericMsg *content_as_GenericMsg() const {
     return content_type() == spreadgw::MessageContent_GenericMsg ? static_cast<const spreadgw::GenericMsg *>(content()) : nullptr;
+  }
+  const spreadgw::IndexValue *content_as_IndexValue() const {
+    return content_type() == spreadgw::MessageContent_IndexValue ? static_cast<const spreadgw::IndexValue *>(content()) : nullptr;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -1317,6 +1502,10 @@ template<> inline const spreadgw::LadderUnsubscribe *Envelope::content_as<spread
 
 template<> inline const spreadgw::GenericMsg *Envelope::content_as<spreadgw::GenericMsg>() const {
   return content_as_GenericMsg();
+}
+
+template<> inline const spreadgw::IndexValue *Envelope::content_as<spreadgw::IndexValue>() const {
+  return content_as_IndexValue();
 }
 
 struct EnvelopeBuilder {
@@ -2868,6 +3057,10 @@ inline bool VerifyMessageContent(::flatbuffers::VerifierTemplate<B> &verifier, c
     }
     case MessageContent_GenericMsg: {
       auto ptr = reinterpret_cast<const spreadgw::GenericMsg *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case MessageContent_IndexValue: {
+      auto ptr = reinterpret_cast<const spreadgw::IndexValue *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

@@ -27,6 +27,7 @@ public enum MessageContent : byte
   LadderSubscribe = 17,
   LadderUnsubscribe = 18,
   GenericMsg = 19,
+  IndexValue = 20,
 };
 
 
@@ -94,6 +95,9 @@ static public class MessageContentVerify
         break;
       case MessageContent.GenericMsg:
         result = spreadgw.GenericMsgVerify.Verify(verifier, tablePos);
+        break;
+      case MessageContent.IndexValue:
+        result = spreadgw.IndexValueVerify.Verify(verifier, tablePos);
         break;
       default: result = true;
         break;

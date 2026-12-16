@@ -35,6 +35,9 @@ namespace SpreadGW
             builder.Services.AddSingleton<WebBridge>();
             builder.Services.AddSingleton<PairAdmin>();
             builder.Services.AddSingleton<SettleDatesAdmin>();
+            builder.Services.AddSingleton<IndiceStocksAdmin>();
+            builder.Services.AddSingleton<BotsQuery>();
+            builder.Services.AddSingleton<MarketQuery>();
             builder.Services.AddHostedService<PushService>();
 
             // Gateway:Enabled=false → yalnızca web katmanı (engine/aracı kurum bağlantısı yok).

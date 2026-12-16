@@ -29,6 +29,7 @@ OrderBook::OrderBook(const IMOrderBookDir &orderBookDir)
     DecimalInPrice = orderBookDir.NoDecimalInPrice;
     priceMultiplier = std::pow(10.0, DecimalInPrice);
     PartitionName = orderBookDir.PartitionName;
+    ExpireDate = orderBookDir.ExpireDate;
   
     buyOrders.reserve(50000);
     sellOrders.reserve(50000);
@@ -123,7 +124,14 @@ void OrderBook::InitializeLadder()
         table.push_back(te);
     }
 
-    auto raw_floor = static_cast<int64_t>(std::round((raw_ceiling_price_ / 1.10) * 0.90));
+    // Taban günlük limit dosyasından gelir; dosyada yoksa eski yöntemle tavandan türetilir
+    // (tavan = önceki kapanış * 1.10, taban = önceki kapanış * 0.90 varsayımı).
+    int64_t raw_floor = raw_floor_price_;
+    if (raw_floor == 0)
+    {
+        raw_floor = static_cast<int64_t>(std::round((raw_ceiling_price_ / 1.10) * 0.90));
+        app_logger->warn("No lower price limit for symbol: {}, derived from ceiling", Sym);
+    }
     raw_floor = ToInt(AdjustPriceToNearestTick(ToDouble(raw_floor)));
     ladder_.init(raw_floor, raw_ceiling_price_, table);
     // Batch nesnesini (re)oluştur — ladder boyutuyla hizalı
@@ -207,13 +215,24 @@ void OrderBook::SetCeiling()
         return;
     }
     raw_ceiling_price_ = ToInt(ceiling);
-   
-    prev_close = ceiling / 1.1;
+
+    double floor = PriceLimitStore::GetInstance().GetLowerLimit(Sym);
+    raw_floor_price_ = (floor > 0.0 && floor < ceiling) ? ToInt(floor) : 0;
+
+    // Önceki gün fiyatı limit dosyasından (pay: referans, VİOP: son uzlaşma).
+    // Dosyada yoksa InitPrevCloses() Postgres bültenlerinden doldurur.
+    _prev_close = PriceLimitStore::GetInstance().GetReferencePrice(Sym);
 }
 
 uint32_t OrderBook::GetCeiling() const
 {
     return raw_ceiling_price_;
+}
+
+uint32_t OrderBook::ShiftTicks(uint32_t raw_price, int n) const
+{
+    const int64_t p = ladder_.shiftPrice(raw_price, n);
+    return p > 0 ? static_cast<uint32_t>(p) : 0;
 }
 
 double OrderBook::GetCeilingDouble() const
@@ -323,7 +342,7 @@ bool OrderBook::ExecuteOrder(char side, uint64_t orderID, int64_t qty)
     if (it != orders.end())
     {
         uint32_t price = it->second.Price;
-        last_trade_price_raw_ = price;
+        std::atomic_ref<uint32_t>(last_trade_price_raw_).store(price, std::memory_order_relaxed);
         vwap_notional_ += ToDouble(price) * qty;
         vwap_qty_ += qty;
         it->second.Qty -= qty;
@@ -354,7 +373,7 @@ bool OrderBook::ExecuteOrderFromWire(const uint8_t *p)
     if (it != orders.end())
     {
         uint32_t price = it->second.Price;
-        last_trade_price_raw_ = price;
+        std::atomic_ref<uint32_t>(last_trade_price_raw_).store(price, std::memory_order_relaxed);
         vwap_notional_ += ToDouble(price) * quantity;
         vwap_qty_ += quantity;
 

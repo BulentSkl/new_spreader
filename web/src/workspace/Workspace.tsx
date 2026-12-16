@@ -1,20 +1,21 @@
-import { useCallback, useEffect, useRef } from 'react'
-import { DockviewReact, type DockviewReadyEvent, type IWatermarkPanelProps, type DockviewTheme } from 'dockview-react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IWatermarkPanelProps, type DockviewTheme } from 'dockview-react'
 import { DOCK_COMPONENTS, visiblePanels } from './panelRegistry'
 import { GroupActions } from './GroupActions'
 import { useLayout } from './layoutStore'
 import { addPanelOfType } from './defaultLayout'
 import { useSession } from '../stores/session'
+import { applyThemeTo, isDarkTheme, useTheme } from '../stores/theme'
 
-const spreadTheme: DockviewTheme = {
+const spreadTheme = (dark: boolean): DockviewTheme => ({
   name: 'spread',
   className: 'dockview-theme-spread',
-  colorScheme: 'dark',
+  colorScheme: dark ? 'dark' : 'light',
   gap: 3,
   dndOverlayMounting: 'absolute',
   dndPanelOverlay: 'group',
   dndTabIndicator: 'line',
-}
+})
 
 /** Boş grup / boş çalışma alanı: hızlı panel ekleme */
 function Watermark({ containerApi }: IWatermarkPanelProps) {
@@ -40,6 +41,10 @@ export function Workspace() {
   const attach = useLayout((s) => s.attach)
   const markDirty = useLayout((s) => s.markDirty)
   const disposers = useRef<(() => void)[]>([])
+  const dark = useTheme((s) => isDarkTheme(s.theme))
+  const dvTheme = useMemo(() => spreadTheme(dark), [dark])
+  const theme = useTheme((s) => s.theme)
+  const apiRef = useRef<DockviewApi | null>(null)
 
   const onReady = useCallback(
     (e: DockviewReadyEvent) => {
@@ -48,12 +53,21 @@ export function Workspace() {
         if ([...ev.reasons].some((r) => r !== 'activePanel')) markDirty()
       })
       disposers.current.push(() => d.dispose())
+      // Pop-out pencere ayrı belge: tema sınıfı onun <html>'ine de konmalı
+      apiRef.current = e.api
+      const p = e.api.onDidAddPopoutGroup((pg) => applyThemeTo(pg.window.document, useTheme.getState().theme))
+      disposers.current.push(() => p.dispose())
       void attach(e.api, me.userId, me.role === 'admin')
     },
     [attach, markDirty, me.userId, me.role],
   )
 
   useEffect(() => () => disposers.current.forEach((fn) => fn()), [])
+
+  // Tema değişince açık pop-out pencereler de güncellensin
+  useEffect(() => {
+    for (const pg of apiRef.current?.getPopouts() ?? []) applyThemeTo(pg.window.document, theme)
+  }, [theme])
 
   // Kaydedilmemiş değişiklik varken sekme kapatılırsa uyar (taslak yine de localStorage'da)
   useEffect(() => {
@@ -67,7 +81,7 @@ export function Workspace() {
   return (
     <div className="workspace">
       <DockviewReact
-        theme={spreadTheme}
+        theme={dvTheme}
         components={DOCK_COMPONENTS}
         rightHeaderActionsComponent={GroupActions}
         watermarkComponent={Watermark}

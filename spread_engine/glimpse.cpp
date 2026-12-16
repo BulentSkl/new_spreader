@@ -1,5 +1,6 @@
 #include <iostream>
 #include <fstream>
+#include <filesystem>
 #include <chrono>
 #include <cstring>
 #include <glimpse.hpp>
@@ -45,16 +46,13 @@ std::string formatDate(int yyyymmdd)
 
 void GlimpseClient::OpenBinaryFile()
 {
-   /* auto now = std::chrono::system_clock::now();
-    auto time_t_now = std::chrono::system_clock::to_time_t(now);
-    struct tm timeinfo;
-    localtime_r(&time_t_now, &timeinfo);
+    if (!captureEnabled)
+        return;
 
-    char timestamp[32];
-    strftime(timestamp, sizeof(timestamp), "%Y%m%d_%H%M", &timeinfo);
-    std::string base_dir = "/home/bulent/data/capture/" + std::string(timestamp);
+    std::error_code ec;
+    std::filesystem::create_directories(captureDir, ec);
 
-    _binaryFileName = base_dir + "/" + ClientName + "_GLMP.bin";
+    _binaryFileName = captureDir + "/" + ClientName + "_GLMP.bin";
     _binaryFile.open(_binaryFileName, std::ios::binary | std::ios::out);
 
     if (_binaryFile.is_open())
@@ -64,16 +62,16 @@ void GlimpseClient::OpenBinaryFile()
     else
     {
         logger->error(ClientName + " - Failed to open binary capture file: " + _binaryFileName);
-    }*/
+    }
 }
 
 void GlimpseClient::CloseBinaryFile()
 {
-  /*  if (_binaryFile.is_open())
+    if (_binaryFile.is_open())
     {
         _binaryFile.close();
         logger->info(ClientName + " - Binary capture file closed: " + _binaryFileName);
-    }*/
+    }
 }
 
 bool updateOrderBook(const IMOrderBookDir &dir, const uint32_t isSpreadTicker)
@@ -351,13 +349,12 @@ void GlimpseClient::ProcessData()
                 logger->info("{} bytes received", bytesReceived);
 
                 // Binary dosyaya yaz
-              /*  if (_binaryFile.is_open())
+                if (_binaryFile.is_open())
                 {
                     _binaryFile.write(reinterpret_cast<const char *>(receiveBuffer.data()),
                                       bytesReceived);
-                    _binaryFile.flush(); // Her yazımdan sonra flush (opsiyonel)
                 }
-*/
+
                 totalBuffer.insert(totalBuffer.end(), receiveBuffer.begin(), receiveBuffer.begin() + bytesReceived);
                 // _last_receive_time = std::chrono::high_resolution_clock::now();
                 bytes_received += bytesReceived;

@@ -7,12 +7,12 @@
 .topbar {
   height: var(--sp-topbar-height); flex: none;
   display: flex; align-items: center; gap: 8px; padding: 0 10px;
-  background: var(--sp-surface-2); border-bottom: 1px solid var(--sp-border);
+  background: var(--tb); border-bottom: 1px solid var(--sp-border);
 }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .04em; margin-right: 8px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: var(--w-kalin); letter-spacing: .04em; margin-right: 8px; }
 .brand-mark {
-  width: 22px; height: 22px; border-radius: 5px;
-  background: linear-gradient(135deg, var(--sp-accent), #3dd6c6);
+  width: 16px; height: 16px; border-radius: var(--sp-radius);
+  background: var(--sp-accent);
 }
 .topbar-spacer { flex: 1; }
 .topbar .sep { width: 1px; height: 20px; background: var(--sp-border); margin: 0 4px; }
@@ -30,8 +30,8 @@
 /* ---------- Bildirim şeridi ---------- */
 .notice {
   display: flex; align-items: center; gap: 10px; padding: 6px 12px;
-  background: rgba(56, 189, 248, .08); border-bottom: 1px solid rgba(56, 189, 248, .25);
-  color: #bfe6fb; font-size: 12px;
+  background: color-mix(in srgb, var(--sp-info) 10%, var(--sp-surface)); border-bottom: 1px solid color-mix(in srgb, var(--sp-info) 35%, transparent);
+  color: var(--sp-text); font-size: 12px;
 }
 .notice .sp-btn { height: 22px; }
 
@@ -39,22 +39,22 @@
 .group-actions { display: flex; align-items: center; height: 100%; padding: 0 4px; gap: 2px; }
 .ga-btn {
   width: 24px; height: 24px; display: grid; place-items: center;
-  background: none; border: 0; border-radius: 4px; color: var(--sp-text-muted); cursor: pointer;
+  background: none; border: 0; border-radius: var(--sp-radius); color: var(--sp-text-muted); cursor: pointer;
 }
 .ga-btn:hover { background: var(--sp-surface-3); color: var(--sp-text); }
 
 /* ---------- Watermark ---------- */
 .watermark { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-.watermark-title { font-size: 15px; font-weight: 600; }
+.watermark-title { font-size: 15px; font-weight: var(--w-orta); }
 .watermark-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 520px; }
 
 /* ---------- Panel genel ---------- */
 .panel { height: 100%; display: flex; flex-direction: column; background: var(--sp-surface); }
 .panel-toolbar {
-  flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px;
+  flex: none; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px;
   border-bottom: 1px solid var(--sp-border);
 }
-.panel-title { font-weight: 600; }
+.panel-title { font-weight: var(--w-orta); }
 .panel-sub { color: var(--sp-text-dim); font-size: 12px; }
 .panel-body { flex: 1; min-height: 0; position: relative; }
 .panel-toolbar .sp-input { height: 24px; width: 160px; }
@@ -72,36 +72,46 @@
 /* ---------- Login ---------- */
 .login-wrap {
   height: 100%; display: grid; place-items: center;
-  background: radial-gradient(1200px 600px at 20% 0%, rgba(124,92,255,.12), transparent 60%), var(--sp-bg);
+  background: var(--sp-bg);
 }
 .login-card {
-  width: 340px; padding: 28px; border-radius: 10px;
-  background: var(--sp-surface); border: 1px solid var(--sp-border);
-  box-shadow: 0 24px 60px rgba(0,0,0,.5);
+  width: 340px; padding: 28px; border-radius: var(--sp-radius);
+  background: var(--dl); border: 1px solid var(--sp-border-strong);
+  box-shadow: var(--sp-shadow);
   display: flex; flex-direction: column; gap: 14px;
 }
 .login-card h1 { margin: 0; font-size: 18px; }
 .login-card label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--sp-text-muted); }
-.login-card .sp-btn { height: 36px; justify-content: center; }
+.login-card .sp-btn { height: 30px; justify-content: center; }
 .login-error { color: var(--sp-down); font-size: 12px; min-height: 16px; }
 
 /* ---------- Diyalog ---------- */
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 3000; }
 .dialog {
-  width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 8px;
-  background: var(--sp-surface-2); border: 1px solid var(--sp-border-strong);
+  width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: var(--sp-radius);
+  background: var(--dl); border: 1px solid var(--sp-border-strong); box-shadow: var(--sp-shadow);
   display: flex; flex-direction: column; gap: 12px;
 }
-.dialog h3 { margin: 0; font-size: 15px; }
+.dialog h3 { margin: 0; font-size: 15px; font-weight: var(--w-orta); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---------- AG Grid hücre vurguları ---------- */
 .cell-up { color: var(--sp-up); }
 .cell-down { color: var(--sp-down); }
-.ag-cell.flash-up { background-color: var(--sp-up-soft) !important; }
-.ag-cell.flash-down { background-color: var(--sp-down-soft) !important; }
-
-.yld-mid { color: var(--sp-info); }
+/* Alış mavi, satış kırmızı (yön, miktar işareti) */
+.cell-buy { color: var(--sp-buy-text); }
+.cell-sell { color: var(--sp-sell-text); }
+/* Dolu alış / satış hücresi (Market View Bid / Ask) */
+.ag-cell.cell-bid-fill { background: var(--sp-buy); color: var(--sp-on-buy); }
+.ag-cell.cell-ask-fill { background: var(--sp-sell); color: var(--sp-on-sell); }
+/* Positions K/Z: kâr çubuğu / zarar dolgusu */
+.ag-cell.cell-pl-pos { background: var(--plg); color: var(--sp-on-buy); }
+.ag-cell.cell-pl-neg { background: var(--sp-sell); color: var(--sp-on-sell); }
+/* Getiri yazısı; yüksek A.Yld yeşil */
+.yld { color: var(--sp-info); }
+.yld-hi { color: var(--sp-up); }
+/* Sıfır değer: soluk, dolgusuz (renk sınıflarını ezer) */
+.ag-cell.cell-zero { color: var(--sp-text-dim); background: none; }
 .seg { display: inline-flex; gap: 2px; }
 
 /* ---------- Ortak: sekmeler, çipler, mini butonlar ---------- */
@@ -114,26 +124,26 @@
 .tab.on { color: var(--sp-text); border-bottom-color: var(--sp-accent); }
 
 .chip {
-  height: 22px; padding: 0 8px; border-radius: 11px; cursor: pointer; font-size: 11px; font-weight: 600;
+  height: 22px; padding: 0 8px; border-radius: var(--sp-radius); cursor: pointer; font-size: 12px; font-weight: var(--w-orta);
   background: transparent; border: 1px solid var(--sp-border-strong); color: var(--sp-text-muted);
 }
 .chip:hover { color: var(--sp-text); }
-.chip.on { background: var(--sp-accent-soft); border-color: var(--sp-accent); color: #cfc4ff; }
+.chip.on { background: var(--sp-accent); border-color: var(--sp-accent); color: var(--sp-on-accent); }
 
 .mini {
-  height: 20px; padding: 0 7px; font-size: 11px; border-radius: 3px; cursor: pointer;
-  background: var(--sp-surface-3); border: 1px solid var(--sp-border-strong); color: var(--sp-text);
+  height: 20px; padding: 0 7px; font-size: 12px; border-radius: var(--sp-radius); cursor: pointer;
+  background: var(--sp-input); border: 1px solid var(--sp-border-strong); color: var(--sp-text);
 }
-.mini:hover { border-color: #46506a; }
-.mini.danger { color: #ffb4b4; border-color: rgba(239,68,68,.4); }
+.mini:hover { border-color: var(--b3); }
+.mini.danger { color: var(--sp-down); border-color: color-mix(in srgb, var(--sp-down) 45%, transparent); }
 .mini.danger:hover { background: var(--sp-down-soft); }
 .row-actions { display: inline-flex; gap: 4px; }
 
-.sp-btn.danger { background: var(--sp-down); border-color: var(--sp-down); color: #fff; }
-.sp-btn.danger-outline { background: transparent; border-color: rgba(239,68,68,.5); color: #ffb4b4; }
+.sp-btn.danger { background: var(--sp-sell); border-color: var(--sp-sell); color: var(--sp-on-sell); }
+.sp-btn.danger-outline { background: transparent; border-color: var(--sp-down); color: var(--sp-down); }
 .sp-btn.danger-outline:hover:not(:disabled) { background: var(--sp-down-soft); }
-.sp-btn.buy { background: #15803d; border-color: #16a34a; color: #fff; }
-.sp-btn.sell { background: #b91c1c; border-color: #dc2626; color: #fff; }
+.sp-btn.buy { background: var(--sp-buy); border-color: var(--sp-buy); color: var(--sp-on-buy); }
+.sp-btn.sell { background: var(--sp-sell); border-color: var(--sp-sell); color: var(--sp-on-sell); }
 
 .check { display: inline-flex; align-items: center; gap: 6px; color: var(--sp-text-muted); font-size: 12px; cursor: pointer; }
 .ga-btn.warn { color: var(--sp-warn); }
@@ -155,9 +165,9 @@
 /* ---------- Bildirimler ---------- */
 .toasts { position: fixed; right: 14px; bottom: 14px; z-index: 4000; display: flex; flex-direction: column; gap: 8px; width: 340px; }
 .toast {
-  position: relative; padding: 10px 30px 10px 12px; border-radius: 6px; cursor: pointer;
-  background: var(--sp-surface-2); border: 1px solid var(--sp-border-strong); border-left: 3px solid var(--sp-info);
-  box-shadow: 0 10px 28px rgba(0,0,0,.45);
+  position: relative; padding: 10px 30px 10px 12px; border-radius: var(--sp-radius); cursor: pointer;
+  background: var(--dl); border: 1px solid var(--sp-border-strong); border-left: 3px solid var(--sp-info);
+  box-shadow: var(--sp-shadow);
 }
 .toast.success { border-left-color: var(--sp-up); }
 .toast.error { border-left-color: var(--sp-down); }
@@ -181,44 +191,207 @@
 .settle-missing-row { display: flex; align-items: center; gap: 6px; }
 .settle-missing-row .sp-input { height: 24px; }
 .settle-grid { flex: 1; min-height: 120px; }
+.indice-add { gap: 6px; }
+.indice-defs { flex: none; display: flex; flex-direction: column; border-bottom: 1px solid var(--sp-border); }
+.indice-def { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; }
+.indice-def + .indice-def { border-top: 1px solid var(--sp-border); }
+.indice-def .sp-input { height: 24px; }
+.indice-value { display: inline-flex; align-items: baseline; gap: 8px; }
+.indice-value .warn { color: var(--sp-warn); }
+.indice-preview { display: flex; flex-direction: column; gap: 8px; max-width: 520px; font-size: 13px; }
+.indice-errors { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+.form-grid label.indice-check { flex-direction: row; align-items: flex-start; gap: 8px; color: var(--sp-text); font-size: 13px; }
 .editable-cell { cursor: text; text-decoration: underline dotted var(--sp-text-dim); text-underline-offset: 3px; }
-.toast-title { font-weight: 600; }
+.toast-title { font-weight: var(--w-orta); }
 .toast-detail { color: var(--sp-text-muted); font-size: 12px; margin-top: 2px; }
 .toast-x { position: absolute; right: 8px; top: 10px; color: var(--sp-text-dim); }
 
-/* ---------- Trader ---------- */
-.trader-head, .trader-line {
-  display: grid; grid-template-columns: minmax(96px, 1.3fr) repeat(4, minmax(62px, 1fr)) 28px;
-  gap: 4px; align-items: center; padding: 0 8px;
-}
-.trader-head { height: 26px; font-size: 11px; font-weight: 600; color: var(--sp-text-dim); border-bottom: 1px solid var(--sp-border); }
-.trader-head span:not(:first-child) { text-align: right; padding-right: 7px; }
+/* ---------- Trader (eski Spread Client v2 düzeni) ---------- */
+.tr-toolbar { gap: 6px; }
+.tr-search-ico { display: inline-flex; color: var(--sp-text-muted); }
+.panel-toolbar .tr-search { width: 150px; height: 22px; }
+.tr-tool { height: 22px; min-width: 28px; padding: 0 8px; justify-content: center; }
+.tr-exp { display: inline-flex; gap: 4px; margin-left: 10px; }
+.tr-exp .tr-tool { min-width: 40px; }
 .trader-rows { overflow-y: auto; }
 .trader-row { border-bottom: 1px solid var(--sp-border); }
-.trader-row.open { background: var(--sp-surface-2); }
-.trader-line { height: 32px; }
-.trader-name { display: flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; }
-.quote {
-  height: 24px; border-radius: 3px; cursor: pointer; font-family: var(--sp-font-mono); font-variant-numeric: tabular-nums;
-  font-weight: 600; text-align: right; padding: 0 6px; border: 1px solid transparent; background: var(--sp-surface-3); color: var(--sp-text);
+.trader-row.open { background: var(--sp-surface-3); }
+.tr-grid {
+  display: grid; grid-template-columns: 112px repeat(4, 30px 66px);
+  column-gap: 4px; align-items: center; padding: 0 8px;
 }
-.quote.buy { background: rgba(34,197,94,.10); color: #86efac; }
-.quote.sell { background: rgba(239,68,68,.10); color: #fca5a5; }
-.quote:hover { border-color: var(--sp-border-strong); }
-.quote.sel { border-color: var(--sp-accent); box-shadow: 0 0 0 1px var(--sp-accent) inset; }
+.tr-line { height: var(--row-trader); }
+.tr-detail { height: var(--row-trader); }
+/* Hepsi tek satırda: HA'da Send miktarın solunda olduğundan otomatik yerleşim onu alt satıra itiyordu */
+.tr-detail > * { grid-row: 1; }
+.tr-name {
+  height: 22px; display: flex; align-items: center; padding: 0 6px; margin-right: 6px;
+  background: var(--sp-surface-3); border-radius: var(--sp-radius);
+  font-weight: var(--w-kalin); white-space: nowrap; overflow: hidden;
+}
+.trader-row.open .tr-name { background: transparent; }
+.tr-qbtn {
+  height: 20px; margin-left: 8px; padding: 0; cursor: pointer; font-size: 11px; font-weight: var(--w-orta);
+  background: var(--sp-input); border: 1px solid var(--sp-border-strong); border-radius: var(--sp-radius);
+}
+.tr-qbtn.buy { color: var(--sp-buy-text); }
+.tr-qbtn.sell { color: var(--sp-sell-text); }
+.tr-qbtn:hover { border-color: var(--b3); }
+.tr-qbtn.buy.on { background: var(--sp-buy); border-color: var(--sp-buy); color: var(--sp-on-buy); }
+.tr-qbtn.sell.on { background: var(--sp-sell); border-color: var(--sp-sell); color: var(--sp-on-sell); }
+.tr-box {
+  height: 22px; display: flex; align-items: center; padding: 0 6px; cursor: pointer;
+  background: var(--sp-input); border: 1px solid var(--sp-border-strong); border-radius: var(--sp-radius);
+  font-variant-numeric: tabular-nums; font-weight: var(--w-orta); white-space: nowrap; overflow: hidden;
+}
+.tr-box.zero { color: var(--sp-text-dim); font-weight: var(--w-normal); }
+.tr-opts { grid-column: 1 / 3; display: flex; gap: 3px; }
+.tr-opt {
+  height: 20px; padding: 0 6px; cursor: pointer; font-size: 11px; font-weight: var(--w-orta);
+  background: var(--sp-input); border: 1px solid var(--sp-border-strong); border-radius: var(--sp-radius); color: var(--sp-text);
+}
+.tr-opt:hover { border-color: var(--b3); }
+.tr-opt.on { background: var(--sp-accent); border-color: var(--sp-accent); color: var(--sp-on-accent); }
+.tr-opt.warn { color: var(--wn); border-color: var(--wnbd); background: var(--wnbg); }
+.tr-send { height: 22px; min-width: 60px; justify-content: center; justify-self: start; margin-left: 4px; }
+.tr-send.left { justify-self: end; margin: 0 4px 0 0; }
 
-.ticket-entry { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; padding: 6px 8px 8px; }
-.ticket-entry label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--sp-text-muted); }
-.ticket-entry .sp-input { width: 84px; height: 26px; }
-.ticket-entry .cs-input { width: 80px; }
-.ticket-entry .opts { align-self: center; }
-.side-tag { align-self: center; font-weight: 700; font-size: 12px; min-width: 56px; }
+/* Ok tuşlu sayı kutusu */
+.num-spin { position: relative; padding: 0; cursor: text; }
+.num-spin input {
+  width: 100%; height: 100%; min-width: 0; padding: 0 14px 0 6px; border: 0; outline: none; background: transparent;
+  font-variant-numeric: tabular-nums; font-weight: var(--w-orta);
+}
+.num-spin:focus-within, .tr-box.edit { border-color: var(--sp-accent); box-shadow: 0 0 0 1px var(--sp-accent); }
+.num-spin-arrows { position: absolute; right: 1px; top: 1px; bottom: 1px; display: flex; flex-direction: column; }
+.num-spin-arrows button {
+  flex: 1; width: 12px; padding: 0; border: 0; background: none; cursor: pointer;
+  font-size: 7px; line-height: 1; color: var(--sp-text-muted);
+}
+.num-spin-arrows button:hover { color: var(--sp-text); }
 
 /* ---------- Hesap özeti ---------- */
 .api-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sp-down); }
 .api-dot.on { background: var(--sp-up); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; padding: 10px; align-content: start; overflow: auto; }
-.kpi { background: var(--sp-surface-2); border: 1px solid var(--sp-border); border-radius: 6px; padding: 10px 12px; }
-.kpi-label { font-size: 11px; color: var(--sp-text-dim); text-transform: uppercase; letter-spacing: .05em; }
-.kpi-value { font-size: 18px; font-weight: 600; margin-top: 4px; text-align: right; }
-.ticket-entry .sp-input.num { text-align: right; }
+.kpi { background: var(--sp-surface-2); border: 1px solid var(--sp-border); border-radius: var(--sp-radius); padding: 10px 12px; }
+.kpi-label { font-size: var(--fs-hdr); color: var(--sp-text-dim); text-transform: uppercase; letter-spacing: .05em; }
+.kpi-value { font-size: 18px; font-weight: var(--w-orta); font-variant-numeric: tabular-nums; margin-top: 4px; text-align: right; }
+
+/* ---------- Endeks arbitraj ---------- */
+.idx-body { display: flex; flex-direction: column; }
+.idx-list { flex: 1 1 45%; min-height: 100px; border-bottom: 1px solid var(--sp-border); }
+.idx-detail { flex: 1 1 55%; min-height: 140px; display: flex; flex-direction: column; }
+.idx-detail-head { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-bottom: 1px solid var(--sp-border); }
+.idx-detail-head .sp-btn { height: 24px; }
+.idx-detail-grid { flex: 1; min-height: 0; }
+.idx-status { display: inline-flex; align-items: center; gap: 4px; }
+.idx-kv { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 5px 10px; font-size: 12px; color: var(--sp-text-muted); }
+.idx-kv b { color: var(--sp-text); font-weight: var(--w-orta); }
+.idx-kv .sp-badge { margin-left: 6px; }
+.dialog.idx-dialog { width: 900px; max-height: calc(100vh - 32px); }
+.idx-dialog-body { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; overflow: auto; }
+@media (max-width: 860px) { .idx-dialog-body { grid-template-columns: 1fr; } }
+.idx-form { grid-template-columns: 1fr 1fr; align-content: start; }
+.idx-form .sp-input { height: 28px; }
+.idx-form .span2 { grid-column: span 2; }
+.form-grid label.idx-check { flex-direction: row; align-items: center; gap: 8px; color: var(--sp-text); font-size: 12px; }
+.idx-calc { display: flex; flex-direction: column; gap: 6px; min-height: 0; border-left: 1px solid var(--sp-border); padding-left: 16px; }
+.idx-calc .idx-kv { padding: 0; }
+.idx-calc-head { display: flex; align-items: center; gap: 12px; height: 28px; }
+.idx-calc-input { display: flex; align-items: center; gap: 8px; }
+.idx-calc-input .sp-input { height: 28px; width: 160px; text-align: right; }
+.idx-calc-table { flex: 1; min-height: 120px; max-height: 340px; overflow: auto; border: 1px solid var(--sp-border); border-radius: var(--sp-radius); }
+.idx-calc-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--fs); }
+.idx-calc-table th { position: sticky; top: 0; background: var(--sp-surface-2); color: var(--sp-text-muted); font-weight: var(--w-orta); font-size: var(--fs-hdr); text-align: right; padding: 4px 8px; }
+.idx-calc-table td { text-align: right; padding: 3px 8px; border-top: 1px solid var(--sp-border); }
+.idx-calc-table th:first-child, .idx-calc-table td:first-child { text-align: left; }
+.placeholder.warn { color: var(--sp-warn); }
+
+/* ---------- Ladder (TT görünümü B4) ---------- */
+.ladder { position: relative; }
+.ladder.no-confirm { box-shadow: inset 0 0 0 2px var(--sp-warn); }
+.ld-toolbar { gap: 4px; }
+.ld-toolbar .sp-btn { height: 22px; padding: 0 8px; }
+.panel-toolbar .ld-qty { width: 64px; height: 22px; text-align: right; }
+.ld-preset.on { background: var(--sp-accent); border-color: var(--sp-accent); color: var(--sp-on-accent); }
+.ld-noconfirm { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sp-text-muted); cursor: pointer; }
+.ld-noconfirm.on { color: var(--sp-warn); font-weight: var(--w-orta); }
+.ld-picker { position: relative; }
+.panel-toolbar .ld-picker .sp-input { width: 110px; height: 22px; }
+.ld-picker-menu { top: 26px; left: 0; min-width: 180px; max-height: 320px; overflow: auto; }
+.sp-menu-item.on { background: var(--sp-surface-3); }
+.ld-toolbar2 { flex: none; display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-bottom: 1px solid var(--sp-border); }
+.ld-toolbar2 .sp-btn { height: 22px; padding: 0 8px; }
+
+.ld-subbar, .ld-row { display: grid; grid-template-columns: 1fr 1.2fr 1fr 1.2fr 1fr; column-gap: 1px; }
+.ld-subbar { flex: none; height: 22px; align-items: center; background: var(--sp-surface-2); border-bottom: 1px solid var(--sp-border); font-size: var(--fs-hdr); color: var(--sp-text-muted); }
+.ld-head-col { text-align: center; }
+.ld-scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; user-select: none; background: var(--sp-surface); }
+.ld-canvas { position: relative; }
+.ld-row {
+  position: absolute; left: 0; right: 0; height: var(--row-ladder);
+  font-size: 12px; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--sp-surface);
+}
+/* Çerçeve hücrelerin üstünde çizilsin (outline opak hücrelerin altında kalıyordu) */
+.ld-row.hover::before, .ld-row.drop::before {
+  content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  border: 1px solid var(--sp-accent);
+}
+.ld-row.drop::before { border-style: dashed; }
+/* İç piyasa: en iyi satışın altında kalın çizgi */
+.ld-row.best-ask::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px;
+  background: var(--inl); z-index: 2; pointer-events: none;
+}
+.ld-cell {
+  position: relative; display: flex; align-items: center; gap: 4px; padding: 0 6px;
+  overflow: hidden; white-space: nowrap; background: var(--lne);
+}
+.ld-px { justify-content: center; background: var(--px); color: var(--pxt); font-weight: var(--w-orta); }
+.ld-bid { justify-content: flex-end; }
+.ld-ask { justify-content: flex-start; }
+/* Dolu kademe: en iyi kademe parlak, diğerleri koyu; içinde büyüklük şeridi (miktar ÷ en büyük miktar) */
+.ld-bid.has { background: var(--be); color: var(--sp-on-buy); }
+.ld-ask.has { background: var(--ae); color: var(--sp-on-sell); }
+.ld-row.best-bid .ld-bid.has { background: var(--bc); }
+.ld-row.best-ask .ld-ask.has { background: var(--ac); }
+.ld-bar { position: absolute; top: 0; bottom: 0; }
+.ld-bar.bid { right: 0; background: color-mix(in srgb, var(--be) 70%, black); }
+.ld-bar.ask { left: 0; background: color-mix(in srgb, var(--ae) 70%, black); }
+.ld-row.best-bid .ld-bar.bid { background: color-mix(in srgb, var(--bc) 78%, black); }
+.ld-row.best-ask .ld-bar.ask { background: color-mix(in srgb, var(--ac) 78%, black); }
+.ld-q { position: relative; font-weight: var(--w-orta); }
+.ld-row.best-bid .ld-bid .ld-q, .ld-row.best-ask .ld-ask .ld-q { font-weight: var(--w-kalin); }
+.ld-cnt { position: relative; font-size: 10px; opacity: .7; }
+/* Kendi emirlerim: rozet (mavi alış, kırmızı satış); × fareyle gelince */
+.ld-own { justify-content: center; }
+.ld-own.has { cursor: grab; }
+.ld-badge {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 15px; padding: 0 4px; border-radius: var(--sp-radius);
+  font-size: 11px; font-weight: var(--w-kalin);
+}
+.ld-own.buy .ld-badge { background: var(--sp-buy); color: var(--sp-on-buy); }
+.ld-own.sell .ld-badge { background: var(--sp-sell); color: var(--sp-on-sell); }
+.ld-own .ld-badge.preview { background: transparent; border: 1px dashed; font-weight: var(--w-orta); }
+.ld-own.buy .ld-badge.preview { border-color: var(--sp-buy); color: var(--sp-buy-text); }
+.ld-own.sell .ld-badge.preview { border-color: var(--sp-sell); color: var(--sp-sell-text); }
+.ld-x { display: none; border: 0; background: none; color: var(--sp-text); cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; }
+.ld-own.has:hover .ld-x { display: inline; }
+.ld-x:hover { color: var(--sp-sell-text); }
+.ld-footer { flex: none; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 6px; border-top: 1px solid var(--sp-border); background: var(--sp-surface-2); font-size: 12px; }
+.ld-footer .sp-btn { height: 22px; padding: 0 6px; font-size: 12px; }
+.ld-footer .ld-vwap { white-space: nowrap; margin-right: 2px; }
+.ld-footer .ld-cx-buy { color: var(--sp-buy-text); }
+.ld-footer .ld-cx-sell { color: var(--sp-sell-text); }
+.ld-footer .ld-cx-all:not(:disabled) { border-color: var(--sp-down); }
+.ld-center { position: relative; overflow: hidden; }
+.ld-pause { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--sp-warn); }
+.ld-drag-hint { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); padding: 4px 10px; border-radius: var(--sp-radius); background: var(--dl); border: 1px solid var(--sp-accent); font-variant-numeric: tabular-nums; font-size: 12px; pointer-events: none; z-index: 10; box-shadow: var(--sp-shadow); }
+.cols-item { cursor: pointer; }
+.cols-item input { margin: 0; }
+/* Index Arb bot formu: sayılar sağa dayalı, açıklamalı alanlar (C7) */
+.idx-form .sp-input.num { text-align: right; }
+.idx-field[title] { cursor: help; }
+.idx-field input, .idx-field select { cursor: auto; }

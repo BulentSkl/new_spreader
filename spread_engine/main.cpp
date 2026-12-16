@@ -50,6 +50,7 @@
 #include "OrderBookStore.hpp"
 #include "postgredb.hpp"
 #include "PriceLimitStore.hpp"
+#include "IndexCalculator.hpp"
 #include "RestoreManager.hpp"
 
 #define RX_RING_SIZE 2048
@@ -180,7 +181,7 @@ void check_nic_capabilities(uint16_t port_id)
 
 // Her partition için multicast IP + UDP dst_port eşleşen paketleri NIC seviyesinde
 // doğrudan o partition'a ayrılmış queue'ya yönlendirir (RSS hash'e gerek kalmaz).
-static bool setup_rte_flow_rules(uint16_t port_id, const std::vector<PartitionConfig> &partition_configs, bool drop_unmatched)
+static bool setup_rte_flow_rules(uint16_t port_id, const std::vector<PartitionConfig> &partition_configs)
 {
     struct rte_flow_error error;
 
@@ -222,12 +223,6 @@ static bool setup_rte_flow_rules(uint16_t port_id, const std::vector<PartitionCo
         }
         printf("rte_flow rule: %s (%s:%d) -> queue %zu\n",
                pconf.partitionName.c_str(), pconf.multicastGroup.c_str(), pconf.multicastPort, i);
-    }
-
-    if (!drop_unmatched)
-    {
-        app_logger->warn("rte_flow: catch-all DROP kapalı; eşleşmeyen paketler queue 0'da örneklenecek");
-        return true;
     }
 
     // Catch-all DROP — eşleşmeyen tüm paketleri düşür
@@ -279,10 +274,6 @@ int rte_flow_queue_worker(void *arg)
 
             if (unlikely(rte_be_to_cpu_16(eth->ether_type) != RTE_ETHER_TYPE_IPV4))
             {
-                if (stray_count < 10)
-                    app_logger->warn("STRAY [{} q{}] IPv4 olmayan çerçeve: ether_type=0x{:04x} len={}{}", partition->GetPartitionName(),
-                                     args->queue_id, rte_be_to_cpu_16(eth->ether_type), rte_pktmbuf_pkt_len(m),
-                                     rte_be_to_cpu_16(eth->ether_type) == 0x8100 ? " (VLAN etiketli!)" : "");
                 stray_count++;
                 rte_pktmbuf_free(m);
                 continue;
@@ -304,14 +295,6 @@ int rte_flow_queue_worker(void *arg)
             uint16_t dst_port = rte_be_to_cpu_16(udph->dst_port);
             if (unlikely(dst_port != expected_port))
             {
-                if (stray_count < 10)
-                {
-                    char dst[INET_ADDRSTRLEN], src[INET_ADDRSTRLEN];
-                    inet_ntop(AF_INET, &iph->dst_addr, dst, sizeof(dst));
-                    inet_ntop(AF_INET, &iph->src_addr, src, sizeof(src));
-                    app_logger->warn("STRAY [{} q{}] {} -> {}:{} (beklenen port {})", partition->GetPartitionName(),
-                                     args->queue_id, src, dst, dst_port, expected_port);
-                }
                 stray_count++;
                 rte_pktmbuf_free(m);
                 continue;
@@ -434,6 +417,18 @@ void main_loop_tick(uint64_t now_cycles, uint64_t &last_ts, uint64_t hz)
 
         ouch_cnt++;
         ms100_cnt++;
+
+        // Botlar: zamanlayıcılar, strateji değerlendirmesi, durum yayını
+        for (auto &bot : BotStore::Instance().GetAllBots())
+            bot->Tick();
+
+        // Endeksler: son işlem değeri + değişenlerin gateway'e gönderimi
+        static int index_cnt = 0;
+        if (++index_cnt >= 250)
+        {
+            index_cnt = 0;
+            IndexStore::Instance().Tick();
+        }
 
         if (ms100_cnt == 100)
         {
@@ -928,6 +923,11 @@ void handle_gateway_msg(const std::vector<uint8_t> &data)
             PairStore::GetInstance().Init();
             app_logger->info("Pairs reloaded.");
         }
+        else if (msg == "reload_indices")
+        {
+            bool ok = IndexStore::Instance().Load();
+            app_logger->info("Indices reloaded (success: {}).", ok);
+        }
         break;
     }
     default:
@@ -1010,7 +1010,7 @@ int main(int argc, char *argv[])
     for (auto &pconf : config.partitions)
     {
         std::cout << "Partition starting " << pconf.partitionName << std::endl;
-        partitions.emplace_back(std::make_unique<PartitionManager>(pconf.partitionName, pconf.multicastPort));
+        partitions.emplace_back(std::make_unique<PartitionManager>(pconf.partitionName, pconf.multicastPort, config.capture));
     }
 
     PairStore::GetInstance().Init();
@@ -1110,8 +1110,28 @@ int main(int argc, char *argv[])
 
     if (use_rte_flow)
     {
-        if (!setup_rte_flow_rules(RX_PORT, config.partitions, config.rte_flow_drop_unmatched))
+        if (!setup_rte_flow_rules(RX_PORT, config.partitions))
             rte_exit(EXIT_FAILURE, "rte_flow rule setup failed\n");
+
+        // Port start ile flow kurulumu arasında, kural yokken tüm trafik queue 0'a düşer
+        // (MQ_RX_NONE). Worker'lar başlamadan bu birikmiş paketleri at; aksi halde
+        // queue 0'ın worker'ı bunları yanlış yönlenmiş (stray) paket sayar.
+        uint64_t drained_total = 0;
+        struct rte_mbuf *drain_bufs[BURST_SIZE];
+        for (int q = 0; q < num_queues; q++)
+        {
+            uint64_t drained = 0;
+            uint16_t n;
+            while ((n = rte_eth_rx_burst(RX_PORT, q, drain_bufs, BURST_SIZE)) > 0)
+            {
+                rte_pktmbuf_free_bulk(drain_bufs, n);
+                drained += n;
+            }
+            if (drained > 0)
+                printf("rte_flow: queue %d -> flow kurulumu öncesi %lu paket atıldı\n", q, drained);
+            drained_total += drained;
+        }
+        app_logger->info("rte_flow: flow kurulumu öncesi biriken {} paket atıldı", drained_total);
     }
 
     std::cout << "Started DPDK receiver on port " << RX_PORT << std::endl;
@@ -1170,23 +1190,15 @@ int main(int argc, char *argv[])
     AccountManager::GetInstance().Init(accounts_file);
 
     {
-        if (!price_limit_date.empty())
-        {
-            // -date verildiyse (geliştirme/test amaçlı) DB'den oku
-            auto limits = PostgreDB::getInstance().getDailyPriceLimits(price_limit_date);
-            app_logger->info("Loaded {} daily price limits from DB (date: {})",
-                             limits.size(), price_limit_date);
-            PriceLimitStore::GetInstance().Load(std::move(limits));
-        }
-        else
-        {
-            // Önce data_path/book_limits altındaki günlük dosyaya bakılır, yoksa API'den okunur
-            const std::string url = "https://45.132.181.116:4431/symbols";
-            const std::string api_key = "bw_api_67db8bdf-dfbf-4b0a-8523-37154484f85c";
-            bool ok = PriceLimitStore::GetInstance().LoadDaily(config.data_path, url, api_key);
-            app_logger->info("Loaded {} daily price limits (success: {})",
-                             PriceLimitStore::GetInstance().Size(), ok);
-        }
+        // Tavan/taban: Borsa İstanbul pay marj dosyası (.E) + VİOP sözleşme dosyası (F_).
+        // -date verildiyse o günün dosyaları, verilmediyse bugünün dosyaları kullanılır.
+        std::string limit_date = price_limit_date.empty() ? getCurrentDate_yyyyMMdd() : price_limit_date;
+        limit_date.erase(std::remove(limit_date.begin(), limit_date.end(), '-'), limit_date.end());
+        bool ok = PriceLimitStore::GetInstance().LoadDaily(config.data_path, limit_date);
+        app_logger->info("Loaded {} daily price limits for {} (success: {})",
+                         PriceLimitStore::GetInstance().Size(), limit_date, ok);
+        if (!ok)
+            app_logger->error("Günlük limit dosyalarından en az biri yüklenemedi; tavanı olmayan book'lar işlenmeyecek");
     }
 
     std::vector<std::unique_ptr<GlimpseClient>> glimpse_clients;
@@ -1196,6 +1208,8 @@ int main(int argc, char *argv[])
         std::string pname = part_conf.partitionName;
         std::string glimpse_name = part_conf.partitionName;
         auto gc = std::make_unique<GlimpseClient>(glimpse_name);
+        gc->captureEnabled = config.capture.glimpse;
+        gc->captureDir = captureSessionDir(config.capture);
         gc->RemoteAddress = part_conf.glimpseIP;
         gc->Port = part_conf.glimpsePort;
         gc->UserName = part_conf.glimpseUser;
@@ -1227,41 +1241,27 @@ int main(int argc, char *argv[])
     }
     /**************************************/
     OrderBookStore::GetInstance().InitPrevCloses();
+    // Endeksler: kitaplar, referans fiyatları ve önceki kapanışlar hazır
+    IndexStore::Instance().Load();
     stopOrderManager.InitFromDB();
 
     // Order book'lar hazir, OUCH oturumu henuz acilmadi: restart oncesinden
     // kalan ticket/emir/gerceklesme durumunu simdi geri kur ki borsanin
     // replay'i bos bir dunyaya dusmesin.
     RestoreManager::GetInstance().Load(price_limit_date);
+    // Endeks arbitraj botları: pozisyonlarıyla, durdurulmuş halde (kullanıcı onayı bekler)
+    IndexArbBot::RestoreAll();
 
     AccountManager::GetInstance().StartAllAccounts();
 
     std::cout << "Starting main loop..." << std::endl;
     app_logger->info("Starting main loop...");
-    auto last_diag = std::chrono::steady_clock::now();
     while (running)
     {
         //  loop_counter++;
         uint64_t now = rte_get_timer_cycles();
         main_loop_tick(now, last_ts, hz);
 
-        // Teşhis: 10 sn'de bir NIC ve partition başına multicast/işleme sayaçları
-        if (std::chrono::steady_clock::now() - last_diag >= std::chrono::seconds(10))
-        {
-            last_diag = std::chrono::steady_clock::now();
-            struct rte_eth_stats st{};
-            struct rte_eth_link link{};
-            rte_eth_link_get_nowait(RX_PORT, &link);
-            if (rte_eth_stats_get(RX_PORT, &st) == 0)
-            {
-                // ipackets kümülatif; queue başına sayılar partition DIAG satırlarındaki pkts değerleridir
-                app_logger->info("DIAG NIC link={} speed={} ipackets={} ibytes={} imissed={} ierrors={} nombuf={}",
-                                 link.link_status ? "UP" : "DOWN", link.link_speed, st.ipackets, st.ibytes,
-                                 st.imissed, st.ierrors, st.rx_nombuf);
-            }
-            for (auto &pt : partitions)
-                pt->LogDiagnostics();
-        }
         // std::this_thread::yield();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }

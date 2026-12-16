@@ -45,6 +45,7 @@ public struct Envelope : IFlatbufferObject
   public spreadgw.LadderSubscribe ContentAsLadderSubscribe() { return Content<spreadgw.LadderSubscribe>().Value; }
   public spreadgw.LadderUnsubscribe ContentAsLadderUnsubscribe() { return Content<spreadgw.LadderUnsubscribe>().Value; }
   public spreadgw.GenericMsg ContentAsGenericMsg() { return Content<spreadgw.GenericMsg>().Value; }
+  public spreadgw.IndexValue ContentAsIndexValue() { return Content<spreadgw.IndexValue>().Value; }
 
   public static Offset<spreadgw.Envelope> CreateEnvelope(FlatBufferBuilder builder,
       ulong id = 0,

@@ -38,7 +38,7 @@ public sealed class WebDb(NpgsqlDataSource ds)
             SELECT ac.accountid, ac.accountname
             FROM accounts ac
             JOIN useraccounts ua ON ac.accountid = ua.accountid
-            WHERE ua.userid = @uid
+            WHERE ua.userid = @uid AND ac.isactive = 1
             ORDER BY ac.accountname");
         cmd.Parameters.AddWithValue("uid", userId);
         var list = new List<AccountInfo>();
@@ -50,7 +50,11 @@ public sealed class WebDb(NpgsqlDataSource ds)
 
     public async Task<bool> UserHasAccountAsync(long userId, long accountId)
     {
-        await using var cmd = ds.CreateCommand("SELECT 1 FROM useraccounts WHERE userid = @u AND accountid = @a LIMIT 1");
+        await using var cmd = ds.CreateCommand(@"
+            SELECT 1 FROM useraccounts ua
+            JOIN accounts ac ON ac.accountid = ua.accountid
+            WHERE ua.userid = @u AND ua.accountid = @a AND ac.isactive = 1
+            LIMIT 1");
         cmd.Parameters.AddWithValue("u", userId);
         cmd.Parameters.AddWithValue("a", accountId);
         return await cmd.ExecuteScalarAsync() is not null;

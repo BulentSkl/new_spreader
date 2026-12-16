@@ -73,6 +73,7 @@ public:
     int64_t AskSize = 0;
     int32_t ContractSize = 1;
     uint8_t ShortSellRestriction = 0;
+    uint32_t ExpireDate = 0; // vadeli/opsiyon: YYYYMMDD (ITCH OrderBookDirectory), payda 0
 
     double PriceMultiplier() const;
     double Bid() const;
@@ -119,7 +120,11 @@ public:
     void SetPrevClose(double price);
     double GetPrevClose() const;
 
-    uint32_t GetLastTradePrice() const { return last_trade_price_raw_; }
+    // Partition thread'i yazar; endeks hesabı gibi başka thread'lerden de okunur.
+    uint32_t GetLastTradePrice() const
+    {
+        return std::atomic_ref<uint32_t>(const_cast<uint32_t &>(last_trade_price_raw_)).load(std::memory_order_relaxed);
+    }
 
     // İşlem bazlı VWAP: son Clear() (orderbook flush) sonrası gerçekleşen trade'lerden hesaplanır
     double GetVWAP() const { return vwap_qty_ > 0 ? vwap_notional_ / vwap_qty_ : 0.0; }
@@ -127,6 +132,8 @@ public:
     void SaveTickSizesToDB();
 
     uint32_t GetCeiling() const;
+    // Ham fiyatı n kademe kaydırır (n < 0: aşağı), taban–tavan ile sınırlı; 0: ladder yok / fiyat geçersiz
+    uint32_t ShiftTicks(uint32_t raw_price, int n) const;
     double GetCeilingDouble() const;
 
     // Ladder delta streaming
@@ -145,15 +152,15 @@ private:
     uint32_t last_market_nanosec_ = 0;
     uint32_t _bid = 0;
     uint32_t _ask = 0;
-    double prev_close = 0;
     double p_Bid = 0, p_Ask = 0;
     int64_t p_BidSize = 0, p_AskSize = 0;
     double priceMultiplier = 1.0;
     uint8_t product;
     uint32_t raw_ceiling_price_ = 0;
+    uint32_t raw_floor_price_ = 0; // günlük limit dosyasından; yoksa 0 (tavandan türetilir)
     uint8_t short_sell_restriction = 0;
     double _prev_close = 0;
-    uint32_t last_trade_price_raw_ = 0;
+    alignas(std::atomic_ref<uint32_t>::required_alignment) uint32_t last_trade_price_raw_ = 0;
     double vwap_notional_ = 0.0;
     int64_t vwap_qty_ = 0;
 

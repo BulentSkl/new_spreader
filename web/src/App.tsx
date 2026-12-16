@@ -7,6 +7,7 @@ import { ConfirmHost, Toasts } from './components/Dialogs'
 import { useAccounts } from './stores/account'
 import { useSettings } from './stores/settings'
 import { useMarket } from './stores/market'
+import { useTheme } from './stores/theme'
 
 export default function App() {
   const me = useSession((s) => s.me)
@@ -22,6 +23,7 @@ export default function App() {
     if (!me) return
     useAccounts.getState().init(me.userId, me.accounts.map((a) => a.accountId))
     void useSettings.getState().load()
+    void useTheme.getState().load()
     void useMarket.getState().loadSymbols()
     void useMarket.getState().loadPairs()
   }, [me])

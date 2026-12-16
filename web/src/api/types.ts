@@ -248,3 +248,151 @@ export interface PairChangeResult {
   engineNotified: boolean
   warning: string | null
 }
+
+export interface IndiceStockRow {
+  id: number
+  indiceName: string
+  stockCode: string
+  shares: number
+}
+
+export interface ImportIndiceStocksResult {
+  inserted: number
+  updated: number
+  unchanged: number
+  deleted: number
+  engineNotified: boolean
+  warning: string | null
+}
+
+/** Endeks tanımı; divisor tanımsızsa engine endeksi hesaplamaz */
+export interface IndiceRow {
+  indiceName: string
+  divisor: number | null
+  updatedAt: string | null
+  updatedBy: string | null
+  stocks: number
+}
+
+export interface IndiceChangeResult {
+  count: number
+  engineNotified: boolean
+  warning: string | null
+}
+
+/**
+ * Engine'de hesaplanan endeks: Σ(fiyat × pay adedi) / divisor.
+ * missingBid/Ask > 0: o taraftaki bazı hisselerde fiyat yok, yedek fiyat (son işlem/referans) kullanıldı.
+ * valid = false: divisor tanımsız ya da orderbook'u bulunamayan bileşen var.
+ */
+export interface IndexValue {
+  name: string
+  last: number
+  bid: number
+  ask: number
+  mid: number
+  divisor: number
+  components: number
+  unresolved: number
+  missingBid: number
+  missingAsk: number
+  missingLast: number
+  valid: boolean
+  time: string
+}
+
+// ---------------- Botlar ----------------
+
+/** Engine'deki bir bot (canlı 'job' olayı ve /api/accounts/{id}/bots aynı biçimde). */
+export interface BotJob {
+  jobID: number
+  jobType: string
+  accountID: number
+  jobName: string | null
+  owner: string | null
+  /** running | paused | stopped | canceled | done */
+  status: string | null
+  /** JSON metni */
+  parameters: string | null
+  /** JSON metni */
+  report: string | null
+  createTime?: string | null
+}
+
+/** Endeks arbitraj botu parametreleri (spread_engine/bots/parameters/idx_parameter.hpp) */
+export interface IdxParams {
+  index: string
+  future: string
+  open_basis: number
+  close_basis: number
+  max_contracts: number
+  batch_contracts: number
+  ticks: number
+  close_only: boolean
+  close_only_days: number
+  dry_run: boolean
+  multiplier: number
+  max_retries: number
+  retry_delay_ms: number
+  batch_interval_ms: number
+}
+
+export interface IdxPosition {
+  qty: number
+  avg: number
+  realized: number
+}
+
+/** Endeks arbitraj botu raporu (IndexArbBot::ReportLocked) */
+export interface IdxReport {
+  reason: string
+  dry_run: boolean
+  open_contracts: number
+  fut: IdxPosition & { symbol: string }
+  stocks: (IdxPosition & { code: string; book_id: number; shares: number; bid?: number })[]
+  basket_cost: number
+  realized_pnl: number
+  unrealized_pnl?: number | null
+  basis_open: number | null
+  basis_close: number | null
+  index_bid: number
+  index_ask: number
+  fut_bid: number
+  fut_ask: number
+  divisor: number
+  close_only: boolean
+  expire_date: number
+  days_to_expiry: number | null
+  fut_continuous: boolean
+  plan: {
+    open: boolean
+    contracts: number
+    fut_target: number
+    rounds: number
+    basis: number
+    targets: Record<string, number>
+  } | null
+  inflight: number
+  batches_open: number
+  batches_close: number
+  updated: number
+}
+
+export interface BotExecution {
+  id: number
+  orderToken: string | null
+  orderbookId: number
+  symbol: string | null
+  side: string | null
+  market: string | null
+  qty: number
+  price: number
+  matchId: string | null
+  time: string | null
+}
+
+export interface IndexComponents {
+  name: string
+  divisor: number | null
+  stocks: { code: string; shares: number }[]
+}

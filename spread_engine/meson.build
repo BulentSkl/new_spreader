@@ -9,6 +9,7 @@ cpr_dep = dependency('cpr', required: true)
 nlohmann = dependency('nlohmann_json')
 flatbuffers_dep = dependency('flatbuffers', required: true)
 postgre_dep = dependency('libpqxx', required: true)
+zlib_dep = dependency('zlib', required: true)
 
 dpdk_dep = declare_dependency(
   link_args: [
@@ -53,6 +54,7 @@ executable('spreadeng',
   sources: [
     'bots/RVTBot.cpp',
     'bots/FRABot.cpp',
+    'bots/IndexArbBot.cpp',
     'sp_common.cpp',
     'main.cpp',
     'logger/AsyncLogger.cpp',
@@ -74,7 +76,7 @@ executable('spreadeng',
     'spreads/ReconcileRunner.cpp',
     'RestoreManager.cpp'
   ],
-  dependencies: [cpr_dep, dpdk_dep, nlohmann, flatbuffers_dep, postgre_dep],
+  dependencies: [cpr_dep, dpdk_dep, nlohmann, flatbuffers_dep, postgre_dep, zlib_dep],
   cpp_args: cpp_args,
   link_args: link_args,
   install: false

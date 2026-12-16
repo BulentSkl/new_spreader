@@ -8,6 +8,7 @@ import { useLayout } from '../workspace/layoutStore'
 import { visiblePanels, type PanelDef } from '../workspace/panelRegistry'
 import { addPanelOfType } from '../workspace/defaultLayout'
 import { useAccounts } from '../stores/account'
+import { THEMES, useTheme } from '../stores/theme'
 
 const statusText = {
   connected: 'Bağlı',
@@ -54,7 +55,7 @@ function AddPanelMenu() {
                 title="Shift+tık: yüzen pencere olarak aç"
               >
                 <span>{p.title}</span>
-                {p.plannedPhase ? <span className="sp-badge warn">Faz {p.plannedPhase}</span> : null}
+                {p.plannedPhase ? <span className="sp-badge">Faz {p.plannedPhase}</span> : null}
               </button>
             ))}
           </div>
@@ -193,6 +194,8 @@ export function TopBar() {
   const me = useSession((s) => s.me)!
   const logout = useSession((s) => s.logout)
   const status = useConnection((s) => s.status)
+  const theme = useTheme((s) => s.theme)
+  const setTheme = useTheme((s) => s.set)
   const marketTime = formatMarketTime(useConnection((s) => s.marketTime))
 
   return (
@@ -216,7 +219,7 @@ export function TopBar() {
         trigger={(_, toggle) => (
           <button className="sp-btn ghost" onClick={toggle}>
             <Icon name="user" /> {me.userName}
-            {me.role === 'admin' && <span className="sp-badge accent">ADMIN</span>}
+            {me.role === 'admin' && <span className="sp-badge admin">ADMIN</span>}
           </button>
         )}
       >
@@ -228,6 +231,18 @@ export function TopBar() {
               <div key={a.accountId} className="sp-menu-item">
                 {a.accountName} <span className="muted">#{a.accountId}</span>
               </div>
+            ))}
+            <div className="sp-menu-sep" />
+            <div className="sp-menu-label">Tema</div>
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                className={`sp-menu-item ${theme === t.id ? 'on' : ''}`}
+                onClick={() => setTheme(t.id)}
+              >
+                <span>{t.label}</span>
+                {theme === t.id && <Icon name="check" />}
+              </button>
             ))}
             <div className="sp-menu-sep" />
             <button

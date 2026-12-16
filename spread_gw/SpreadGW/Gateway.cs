@@ -101,6 +101,7 @@ namespace SpreadGW
             ds_client.OnStopOrderChanged += Pipesrv_OnStopOrderChanged;
             ds_client.OnLadderSnapshot += OnLadderSnapshotReceived;
             ds_client.OnLadderDelta += OnLadderDeltaReceived;
+            ds_client.OnIndexValue += (_, e) => web.PublishIndex(IndexValueDto.From(e.Value, e.Timestamp));
 
             _ = ds_client.ConnectWithRetryAsync();
 
@@ -849,6 +850,10 @@ namespace SpreadGW
             web.PairsChanged();
             return Result(await _engine.GenericMsgAsync("reload_pairs", ""));
         }
+
+        /// <summary>Engine endeks tanımlarını (indices + indice_stocks) DB'den yeniden yükler (admin).</summary>
+        public async Task<CommandResult> ReloadIndicesAsync() =>
+            Result(await _engine.GenericMsgAsync("reload_indices", ""));
 
         /// <summary>Aracı kurum web servisine yeniden login.</summary>
         public CommandResult BrokerLogin(long accountId)

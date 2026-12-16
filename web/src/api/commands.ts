@@ -39,7 +39,21 @@ async function run(method: string, arg: unknown, successMsg?: string): Promise<C
   return r
 }
 
+export interface JobCmd {
+  accountId: number
+  /** Boşsa sunucu yeni id üretir (yeni bot) */
+  jobId: number | null
+  jobType: string
+  jobName: string
+  /** start | resume | pause | stop | cancel; yalnızca parametre güncellemesi için 'update' */
+  status: string
+  /** JSON metni */
+  parameters: string
+}
+
 export const commands = {
+  updateJob: (c: JobCmd, successMsg?: string) => run('UpdateJob', c, successMsg),
+
   newTicket: (c: NewTicketCmd) => run('NewTicket', c),
   replaceTicket: (accountId: number, ticketId: number, spread: number) =>
     run('ReplaceTicket', { accountId, ticketId, spread }, 'Ticket güncelleme gönderildi'),
