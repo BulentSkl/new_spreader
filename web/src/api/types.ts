@@ -396,3 +396,26 @@ export interface IndexComponents {
   divisor: number | null
   stocks: { code: string; shares: number }[]
 }
+
+/** Spread grafiği bar'ı (ChartBarDto). time: yerel saat UTC'ymiş gibi Unix saniyesi. a* ask, b* bid spread; ay/by getiri. */
+export interface ChartBar {
+  time: number
+  ao: number
+  ah: number
+  al: number
+  ac: number
+  bo: number
+  bh: number
+  bl: number
+  bc: number
+  ay: number
+  by: number
+}
+
+export type ChartFrame = 'm1' | 'm5' | 'm15' | 'm30' | 'h1' | 'd1'
+
+export interface ChartBarUpdate {
+  pairId: number
+  frame: ChartFrame
+  bar: ChartBar
+}

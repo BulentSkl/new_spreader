@@ -15,6 +15,7 @@ import { gridTheme } from './agTheme'
 import { ColumnsMenu } from '../components/ColumnsMenu'
 import { pairDisplayName, useMarket } from '../stores/market'
 import type { PairRow, PairTick } from '../api/types'
+import { pairDragStart } from '../utils/pairDrag'
 
 /** Panel parametreleri — layout ile birlikte sunucuya kaydedilir. */
 interface MarketViewParams {
@@ -92,6 +93,15 @@ function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
         (na.data?.futureExpireDate ?? '').localeCompare(nb.data?.futureExpireDate ?? '') ||
         a.localeCompare(b),
       tooltipValueGetter: (p) => (p.data ? `${p.data.spotSymbol} / ${p.data.futureSymbol}` : ''),
+      // Spread Chart'a sürükle-bırak
+      cellRenderer: (p: { value: string; data?: Row }) =>
+        p.data ? (
+          <span className="pair-drag" draggable onDragStart={(e) => pairDragStart(e, p.data!.pairId, p.value)}>
+            {p.value}
+          </span>
+        ) : (
+          p.value
+        ),
     },
     numCol(`bidYield${s}`, 'B.Yld', 2, { colId: 'bidYield', cellClass: yieldClass }),
     numCol(`bidSpread${s}`, 'Bid', 0, { colId: 'bidSpread', cellClass: fillClass('cell-bid-fill') }),

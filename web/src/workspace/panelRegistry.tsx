@@ -11,6 +11,7 @@ import { SettleDates } from '../panels/SettleDates'
 import { IndiceStocks } from '../panels/IndiceStocks'
 import { IndexArb } from '../panels/IndexArb'
 import { Ladder } from '../panels/Ladder'
+import { SpreadChart } from '../panels/SpreadChart'
 
 export interface PanelDef {
   /** dockview component id; layout JSON'una yazılır — değiştirilmemeli */
@@ -35,7 +36,7 @@ const ph = (phase: number) => ({ component: Placeholder, plannedPhase: phase })
  */
 export const PANELS: PanelDef[] = [
   { id: 'MarketView', title: 'Market View', category: 'Piyasa', component: MarketView, multi: true, minimumWidth: 320, minimumHeight: 160 },
-  { id: 'SpreadChart', title: 'Spread Chart', category: 'Piyasa', multi: true, ...ph(4) },
+  { id: 'SpreadChart', title: 'Spread Chart', category: 'Piyasa', component: SpreadChart, multi: true, minimumWidth: 360, minimumHeight: 200 },
   { id: 'Ladder', title: 'Ladder', category: 'Piyasa', component: Ladder, multi: true, minimumWidth: 300, minimumHeight: 200 },
 
   { id: 'SpreadTrader', title: 'Trader', category: 'İşlem', component: Trader, multi: true, minimumWidth: 420 },

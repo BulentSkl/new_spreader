@@ -39,6 +39,8 @@ public static class HubEvents
     public const string BackOfficePositions = "backOfficePositions";
     public const string LadderSnapshot = "ladderSnapshot";
     public const string LadderDelta = "ladderDelta";
+    /// <summary>Spread grafiği canlı bar'ı (yalnızca o pair/zaman dilimine abone olanlara).</summary>
+    public const string ChartBar = "chartBar";
     /// <summary>Pair tanımları değişti; istemci /api/market/pairs'i yeniden çeker.</summary>
     public const string PairsChanged = "pairsChanged";
     /// <summary>Değişen endeks değerleri (engine'de hesaplanan); ilk durum /api/market/indices.</summary>
@@ -56,6 +58,12 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
     private readonly ConcurrentDictionary<long, PendingLadder> _pendingLadders = new();
     private readonly ConcurrentDictionary<string, IndexValueDto> _indexValues = new();
     private readonly ConcurrentDictionary<string, IndexValueDto> _pendingIndices = new();
+
+    // Spread grafiği: yalnızca en az bir abonesi olan pair/zaman dilimlerinin bar'ları biriktirilir.
+    private readonly ConcurrentDictionary<string, OHLC> _pendingBars = new();
+    private readonly ConcurrentDictionary<string, int> _chartSubCounts = new();
+    private readonly Dictionary<string, HashSet<string>> _chartSubsByConn = new();
+    private readonly Lock _chartSubLock = new();
 
     private sealed class PendingLadder
     {
@@ -125,6 +133,55 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
     public void BackOfficePositions(long accountId, string market, List<BackOfficePositionDto> items) =>
         SendAcc(accountId, HubEvents.BackOfficePositions, new { accountId, market, items });
 
+    // ---------------- Spread grafiği ----------------
+
+    public static string ChartKey(long pairId, string frame) => $"{pairId}:{frame}";
+
+    /// <summary>OHLCManager'dan her bar güncellemesinde çağrılır (sıcak yol: abone yoksa hiçbir şey yapmaz).</summary>
+    public void PublishBar(OHLC bar)
+    {
+        var key = ChartKey(bar.PairID, bar.Frame);
+        if (_chartSubCounts.ContainsKey(key)) _pendingBars[key] = bar;
+    }
+
+    public void ChartSubscribed(string connectionId, string key)
+    {
+        lock (_chartSubLock)
+        {
+            if (!_chartSubsByConn.TryGetValue(connectionId, out var set))
+                _chartSubsByConn[connectionId] = set = new HashSet<string>();
+            if (set.Add(key)) _chartSubCounts.AddOrUpdate(key, 1, (_, n) => n + 1);
+        }
+    }
+
+    public void ChartUnsubscribed(string connectionId, string key)
+    {
+        lock (_chartSubLock)
+        {
+            if (_chartSubsByConn.TryGetValue(connectionId, out var set) && set.Remove(key))
+                DecChartSub(key);
+        }
+    }
+
+    public void ChartConnectionClosed(string connectionId)
+    {
+        lock (_chartSubLock)
+        {
+            if (!_chartSubsByConn.Remove(connectionId, out var set)) return;
+            foreach (var key in set) DecChartSub(key);
+        }
+    }
+
+    private void DecChartSub(string key)
+    {
+        var n = _chartSubCounts.AddOrUpdate(key, 0, (_, c) => c - 1);
+        if (n <= 0)
+        {
+            _chartSubCounts.TryRemove(key, out _);
+            _pendingBars.TryRemove(key, out _);
+        }
+    }
+
     // ---------------- Toplu gönderim ----------------
 
     public async Task FlushAsync(CancellationToken ct)
@@ -147,6 +204,13 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
                     batch.Add(v);
             if (batch.Count > 0)
                 await hub.Clients.Group(HubGroups.Market).SendAsync(HubEvents.IndexValues, batch, ct);
+        }
+
+        foreach (var key in _pendingBars.Keys)
+        {
+            if (!_pendingBars.TryRemove(key, out var bar)) continue;
+            var dto = new ChartBarUpdateDto(bar.PairID, bar.Frame, ChartBarDto.From(bar.Clone()));
+            await hub.Clients.Group(HubGroups.Chart(key)).SendAsync(HubEvents.ChartBar, dto, ct);
         }
 
         foreach (var obId in _pendingLadders.Keys)

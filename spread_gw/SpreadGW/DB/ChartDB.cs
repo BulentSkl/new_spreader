@@ -123,6 +123,50 @@ namespace SpreadGW.DB
             }
         }    
 
+        public static bool IsValidFrame(string? frame) => frame is not null && OHLCManager.Frames.Contains(frame);
+
+        /// <summary>Pair'in son <paramref name="limit"/> bar'ı, zamana göre artan sırada.</summary>
+        public List<OHLC> GetBars(long pairId, string frame, int limit)
+        {
+            if (!IsValidFrame(frame)) throw new ArgumentException($"Geçersiz zaman dilimi: {frame}");
+            var list = new List<OHLC>();
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $@"
+                SELECT timestamp, a_open, a_high, a_low, a_close, b_open, b_high, b_low, b_close, a_yield, b_yield
+                FROM (SELECT * FROM ohlc_{frame} WHERE pair_id = @pid ORDER BY timestamp DESC LIMIT @lim)
+                ORDER BY timestamp";
+            cmd.Parameters.AddWithValue("@pid", pairId);
+            cmd.Parameters.AddWithValue("@lim", limit);
+            using var r = cmd.ExecuteReader();
+            static double D(SqliteDataReader r, int i) => r.IsDBNull(i) ? 0 : r.GetDouble(i);
+            while (r.Read())
+            {
+                list.Add(new OHLC
+                {
+                    PairID = pairId, Frame = frame, Timestamp = r.GetInt64(0),
+                    AOpen = D(r, 1), AHigh = D(r, 2), ALow = D(r, 3), AClose = D(r, 4),
+                    BOpen = D(r, 5), BHigh = D(r, 6), BLow = D(r, 7), BClose = D(r, 8),
+                    AYield = D(r, 9), BYield = D(r, 10),
+                });
+            }
+            return list;
+        }
+
+        /// <summary>Tek bar'ı siler (hatalı veri temizliği). Silinen satır varsa true.</summary>
+        public bool DeleteBar(long pairId, string frame, long timestamp)
+        {
+            if (!IsValidFrame(frame)) throw new ArgumentException($"Geçersiz zaman dilimi: {frame}");
+            using var conn = new SqliteConnection(_connectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"DELETE FROM ohlc_{frame} WHERE pair_id = @pid AND timestamp = @ts";
+            cmd.Parameters.AddWithValue("@pid", pairId);
+            cmd.Parameters.AddWithValue("@ts", timestamp);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
         public void SaveOHLC(OHLC ohlc)
         {
             DBQueueItem item = new();

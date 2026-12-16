@@ -12,6 +12,8 @@ public static class HubGroups
 
     public static string Account(long accountId) => $"acc:{accountId}";
     public static string Ladder(long orderbookId) => $"ladder:{orderbookId}";
+    /// <summary>Spread grafiği; anahtar <see cref="WebBridge.ChartKey"/> ("pairId:frame").</summary>
+    public static string Chart(string key) => $"chart:{key}";
 }
 
 /// <summary>
@@ -21,7 +23,7 @@ public static class HubGroups
 ///  yetkisi sunucuda doğrulanır; kullanıcı adı/ShortCode oturumdan alınır.
 /// </summary>
 [Authorize]
-public sealed class TradingHub(WebDb db, IServiceProvider sp, ILogger<TradingHub> log) : Hub
+public sealed class TradingHub(WebDb db, WebBridge bridge, IServiceProvider sp, ILogger<TradingHub> log) : Hub
 {
     private const string AccountsKey = "accounts";
 
@@ -42,6 +44,12 @@ public sealed class TradingHub(WebDb db, IServiceProvider sp, ILogger<TradingHub
         log.LogInformation("Hub bağlantısı: {User} ({Conn}), hesaplar: {Accounts}",
             user.Identity?.Name, Context.ConnectionId, string.Join(",", accounts));
         await base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        bridge.ChartConnectionClosed(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
     }
 
     // ---------------- yetki yardımcıları ----------------
@@ -148,4 +156,23 @@ public sealed class TradingHub(WebDb db, IServiceProvider sp, ILogger<TradingHub
 
     public Task UnsubscribeLadder(long orderbookId) =>
         Groups.RemoveFromGroupAsync(Context.ConnectionId, HubGroups.Ladder(orderbookId));
+
+    // ---------------- Spread grafiği ----------------
+
+    /// <summary>Pair/zaman diliminin canlı bar'larına abone olur (geçmiş: GET /api/market/chart/{pairId}).</summary>
+    public async Task SubscribeChart(long pairId, string frame)
+    {
+        if (!DB.ChartDB.IsValidFrame(frame)) return;
+        var key = WebBridge.ChartKey(pairId, frame);
+        await Groups.AddToGroupAsync(Context.ConnectionId, HubGroups.Chart(key));
+        bridge.ChartSubscribed(Context.ConnectionId, key);
+    }
+
+    public async Task UnsubscribeChart(long pairId, string frame)
+    {
+        if (!DB.ChartDB.IsValidFrame(frame)) return;
+        var key = WebBridge.ChartKey(pairId, frame);
+        bridge.ChartUnsubscribed(Context.ConnectionId, key);
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, HubGroups.Chart(key));
+    }
 }

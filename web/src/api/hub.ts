@@ -1,6 +1,8 @@
 import * as signalR from '@microsoft/signalr'
 import type {
   BotJob,
+  ChartBarUpdate,
+  ChartFrame,
   CommandResult,
   IndexValue,
   LadderDelta,
@@ -38,18 +40,22 @@ export interface ServerEvents {
   pairsChanged: string
   /** Değişen endeks değerleri (engine) */
   indexValues: IndexValue[]
+  /** Spread grafiği canlı bar'ı (yalnızca abone olunan pair/zaman dilimi) */
+  chartBar: ChartBarUpdate
 }
 type EventName = keyof ServerEvents
 const EVENT_NAMES: EventName[] = [
   'pairs', 'marketTime', 'ticket', 'order', 'pairPosition', 'symbolPositions', 'positionsReloaded',
   'margin', 'job', 'stopOrder', 'backOfficePositions', 'ladderSnapshot', 'ladderDelta', 'pairsChanged',
-  'indexValues',
+  'indexValues', 'chartBar',
 ]
 
 const handlers = new Map<EventName, Set<(data: never) => void>>()
 /** Yeniden bağlanınca tekrar abone olunacak ladder'lar (orderbookId → abone sayısı) */
 const ladderRefs = new Map<number, number>()
 const reconnectHandlers = new Set<() => void>()
+/** Yeniden bağlanınca tekrar abone olunacak grafikler ("pairId:frame" → abone sayısı) */
+const chartRefs = new Map<string, number>()
 
 let connection: signalR.HubConnection | null = null
 
@@ -95,6 +101,20 @@ export async function unsubscribeLadder(orderbookId: number) {
   if (connection?.state === signalR.HubConnectionState.Connected) await connection.invoke('UnsubscribeLadder', orderbookId)
 }
 
+export async function subscribeChart(pairId: number, frame: ChartFrame) {
+  const key = `${pairId}:${frame}`
+  chartRefs.set(key, (chartRefs.get(key) ?? 0) + 1)
+  if (connection?.state === signalR.HubConnectionState.Connected) await connection.invoke('SubscribeChart', pairId, frame)
+}
+
+export async function unsubscribeChart(pairId: number, frame: ChartFrame) {
+  const key = `${pairId}:${frame}`
+  const n = (chartRefs.get(key) ?? 1) - 1
+  if (n > 0) return void chartRefs.set(key, n)
+  chartRefs.delete(key)
+  if (connection?.state === signalR.HubConnectionState.Connected) await connection.invoke('UnsubscribeChart', pairId, frame)
+}
+
 export async function startHub() {
   if (connection) return
   const setStatus = useConnection.getState().setStatus
@@ -113,6 +133,10 @@ export async function startHub() {
   const afterConnect = async () => {
     setStatus('connected')
     for (const id of ladderRefs.keys()) await connection?.invoke('SubscribeLadder', id).catch(() => {})
+    for (const key of chartRefs.keys()) {
+      const [pid, frame] = key.split(':')
+      await connection?.invoke('SubscribeChart', Number(pid), frame).catch(() => {})
+    }
   }
 
   connection.onreconnecting(() => setStatus('reconnecting'))

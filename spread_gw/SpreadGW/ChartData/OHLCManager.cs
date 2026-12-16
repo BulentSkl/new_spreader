@@ -12,8 +12,15 @@ namespace SpreadGW.DB
 
     public class OHLCManager
     {
-        private readonly List<string> Frames = new List<string>() { "m1", "m5", "m15", "m30", "h1", "d1" };
+        public static readonly IReadOnlyList<string> Frames = new List<string>() { "m1", "m5", "m15", "m30", "h1", "d1" };
         private readonly ConcurrentDictionary<string, OHLC> _ohlcCache = new();
+
+        /// <summary>Bir bar güncellendi veya yeni bar açıldı (web grafikleri için). Nesne canlıdır, saklanacaksa kopyalanmalı.</summary>
+        public event Action<OHLC>? OnBarUpdated;
+
+        /// <summary>Pair/zaman dilimi için bellekteki açık bar'ın kopyası (yoksa null).</summary>
+        public OHLC? GetCurrentBar(long pair_id, string frame) =>
+            _ohlcCache.TryGetValue($"{pair_id}_{frame}", out var bar) ? bar.Clone() : null;
 
         public void UpdateOHLC(long pair_id, DateTime timestamp, double bidspd, double askspd, double ayield, double byield)
         {
@@ -39,6 +46,7 @@ namespace SpreadGW.DB
                         ohlc.BLow = ohlc.BLow == 0 ? bidspd : Math.Min(ohlc.BLow, bidspd);
                         ohlc.BClose = bidspd;
                         SaveBar(ohlc);
+                        OnBarUpdated?.Invoke(ohlc);
                     }
                     else
                     {
@@ -69,6 +77,7 @@ namespace SpreadGW.DB
                         BYield = byield,
                     };
                     SaveBar(_ohlcCache[key]);
+                    OnBarUpdated?.Invoke(_ohlcCache[key]);
 
                 }
                 //SaveBar(ohlc);

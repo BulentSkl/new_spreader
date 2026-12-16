@@ -8,6 +8,7 @@ import { confirmDialog } from '../components/Dialogs'
 import { notify } from '../stores/notify'
 import { onServerEvent } from '../api/hub'
 import type { PairCandidate, PairChangeResult, PairDefRow } from '../api/types'
+import { pairDragStart } from '../utils/pairDrag'
 
 /**
  * Pair tanımları (admin; eski ucPairList). Sol: tanımlı pair'ler, sağ: orderbook'lardan
@@ -146,7 +147,22 @@ export function PairList({ api, params }: IDockviewPanelProps<PairListParams>) {
   const defCols = useMemo<ColDef<PairDefRow>[]>(
     () => [
       { field: 'pairId', headerName: 'ID', initialWidth: 70, type: 'numeric', cellClass: 'num muted' },
-      { field: 'spotSymbol', headerName: kind === 1 ? 'Yakın' : 'Spot', initialWidth: kind === 1 ? 120 : 90, cellClass: 'num', initialSort: 'asc' },
+      {
+        field: 'spotSymbol',
+        headerName: kind === 1 ? 'Yakın' : 'Spot',
+        initialWidth: kind === 1 ? 120 : 90,
+        cellClass: 'num',
+        initialSort: 'asc',
+        // Spread Chart'a sürükle-bırak
+        cellRenderer: (p: { value: string; data?: PairDefRow }) =>
+          p.data ? (
+            <span className="pair-drag" draggable onDragStart={(e) => pairDragStart(e, p.data!.pairId, `${p.data!.spotSymbol}/${p.data!.futureSymbol}`)}>
+              {p.value}
+            </span>
+          ) : (
+            p.value
+          ),
+      },
       { field: 'futureSymbol', headerName: kind === 1 ? 'Uzak' : 'Vadeli', initialWidth: 120, cellClass: 'num' },
       {
         field: 'futureExpireDate',

@@ -26,6 +26,9 @@ namespace SpreadGW
             AppLogger.LogDirectory = builder.Configuration["paths:LogPath"]
                 ?? Path.Combine(builder.Configuration["paths:DataPath"] ?? AppContext.BaseDirectory, "logs");
 
+            // Grafik geçmişi (SQLite) web katmanından da okunur; Gateway kapalıyken (demo) de çalışsın.
+            SpreadGW.DB.ChartDB.DBPath = builder.Configuration["paths:ChartDBPath"];
+
             var connStr = builder.Configuration.GetConnectionString("SpreadDB")
                 ?? throw new InvalidOperationException("ConnectionStrings:SpreadDB tanımlı değil.");
 

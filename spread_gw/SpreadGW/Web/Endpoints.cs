@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using SpreadGW.DB;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -97,6 +98,36 @@ public static class Endpoints
             if (n is null) return Results.BadRequest(new { error = "Geçersiz endeks adı." });
             var dto = await q.IndexComponentsAsync(n);
             return dto is null ? Results.NotFound() : Results.Ok(dto);
+        });
+
+        // Spread grafiği geçmişi: ?frame=m5&limit=1500. Son bar bellekteki açık bar ile tamamlanır.
+        market.MapGet("/chart/{pairId:long}", (long pairId, string? frame, int? limit, IServiceProvider sp) =>
+        {
+            frame ??= "m5";
+            if (!ChartDB.IsValidFrame(frame)) return Results.BadRequest(new { error = "Geçersiz zaman dilimi." });
+            if (string.IsNullOrEmpty(ChartDB.DBPath)) return Results.Ok(Array.Empty<ChartBarDto>());
+            var bars = ChartDB.Instance.GetBars(pairId, frame, Math.Clamp(limit ?? 1500, 10, 5000));
+            if (sp.GetService<Gateway>()?.GetCurrentBar(pairId, frame) is { } cur)
+            {
+                if (bars.Count > 0 && bars[^1].Timestamp == cur.Timestamp) bars[^1] = cur;
+                else if (bars.Count == 0 || bars[^1].Timestamp < cur.Timestamp) bars.Add(cur);
+            }
+            return Results.Ok(bars.Select(ChartBarDto.From));
+        });
+
+        // Hatalı bar silme. time: ChartBarDto.Time. Açık (güncellenmekte olan) bar silinemez.
+        market.MapDelete("/chart/{pairId:long}/{frame}/{time:long}", (long pairId, string frame, long time,
+            ClaimsPrincipal u, IServiceProvider sp, ILogger<ChartDB> log) =>
+        {
+            if (!ChartDB.IsValidFrame(frame)) return Results.BadRequest(new { error = "Geçersiz zaman dilimi." });
+            if (string.IsNullOrEmpty(ChartDB.DBPath)) return Results.NotFound();
+            var ticks = ChartBarDto.ToTicks(time);
+            if (sp.GetService<Gateway>()?.GetCurrentBar(pairId, frame) is { } cur && cur.Timestamp == ticks)
+                return Results.BadRequest(new { error = "Açık bar silinemez; dönem kapandıktan sonra silin." });
+            if (!ChartDB.Instance.DeleteBar(pairId, frame, ticks)) return Results.NotFound();
+            log.LogInformation("Bar silindi: pair {Pair} {Frame} {Time} — {User}", pairId, frame,
+                new DateTime(ticks).ToString("yyyy-MM-dd HH:mm"), u.Identity?.Name);
+            return Results.NoContent();
         });
 
         market.MapGet("/symbols", (IServiceProvider sp) =>

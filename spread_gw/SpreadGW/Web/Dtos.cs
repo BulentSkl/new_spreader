@@ -92,3 +92,24 @@ public sealed record IndexValueDto(
         v.Divisor > 0 && v.Components > 0 && v.Unresolved == 0,
         timestampMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(timestampMs).LocalDateTime : DateTime.Now);
 }
+
+/// <summary>
+/// Spread grafiği bar'ı. <see cref="Time"/>: bar başlangıcı, yerel (İstanbul) duvar saati UTC'ymiş gibi
+/// Unix saniyesi — grafik kütüphanesi saatleri UTC gösterdiği için ekranda yerel saat görünür.
+/// a* = ask spread, b* = bid spread, ay/by = yıllık getiri.
+/// </summary>
+public sealed record ChartBarDto(
+    long Time,
+    double Ao, double Ah, double Al, double Ac,
+    double Bo, double Bh, double Bl, double Bc,
+    double Ay, double By)
+{
+    public static long ToTime(long ticks) => (ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond;
+    public static long ToTicks(long time) => DateTime.UnixEpoch.Ticks + time * TimeSpan.TicksPerSecond;
+
+    public static ChartBarDto From(OHLC b) => new(ToTime(b.Timestamp),
+        b.AOpen, b.AHigh, b.ALow, b.AClose, b.BOpen, b.BHigh, b.BLow, b.BClose, b.AYield, b.BYield);
+}
+
+/// <summary>Canlı bar güncellemesi (SignalR "chartBar").</summary>
+public sealed record ChartBarUpdateDto(long PairId, string Frame, ChartBarDto Bar);

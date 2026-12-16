@@ -102,6 +102,7 @@ namespace SpreadGW
             ds_client.OnLadderSnapshot += OnLadderSnapshotReceived;
             ds_client.OnLadderDelta += OnLadderDeltaReceived;
             ds_client.OnIndexValue += (_, e) => web.PublishIndex(IndexValueDto.From(e.Value, e.Timestamp));
+            ohlcManager.OnBarUpdated += web.PublishBar;
             ds_client.OnConnected += (_, _) => _ = ResubscribeLaddersAsync();
             ds_client.OnDisconnected += (_, _) => _ladderCache.Reset();
 
@@ -971,6 +972,9 @@ namespace SpreadGW
                 acc.Positions.GetSymbolPositionSummary().Select(SymbolPositionDto.From).ToList(),
                 _lastMargins.Values.Where(m => m.AccountID == accountId).ToList());
         }
+
+        /// <summary>Pair/zaman dilimi için bellekteki açık bar (grafik geçmişine eklenir; DB yazımı kuyrukta gecikebilir).</summary>
+        public OHLC? GetCurrentBar(long pairId, string frame) => ohlcManager.GetCurrentBar(pairId, frame);
 
         public IEnumerable<SymbolDto> GetSymbols() =>
             SymbolStore.Instance.GetAllSymbols().Select(s => new SymbolDto(
