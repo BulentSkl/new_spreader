@@ -102,6 +102,8 @@ namespace SpreadGW
             ds_client.OnLadderSnapshot += OnLadderSnapshotReceived;
             ds_client.OnLadderDelta += OnLadderDeltaReceived;
             ds_client.OnIndexValue += (_, e) => web.PublishIndex(IndexValueDto.From(e.Value, e.Timestamp));
+            ds_client.OnConnected += (_, _) => _ = ResubscribeLaddersAsync();
+            ds_client.OnDisconnected += (_, _) => _ladderCache.Reset();
 
             _ = ds_client.ConnectWithRetryAsync();
 
@@ -914,15 +916,44 @@ namespace SpreadGW
         /// </summary>
         public async Task<LadderSnapshotDto?> SubscribeLadderAsync(long orderbookId)
         {
+            _ladderCache.Want(orderbookId);
             if (_ladderCache.TryGetBook(orderbookId, out var book))
                 return LadderSnapshotDto.From(book, PriceMultiplier(orderbookId));
 
-            if (!_ladderCache.IsSubscribed(orderbookId))
-            {
-                _ladderCache.MarkSubscribed(orderbookId);
-                await _engine.LadderSubscribeAsync(orderbookId);
-            }
+            await SendLadderSubscribeAsync(orderbookId);
             return null;
+        }
+
+        /// <summary>
+        /// Engine bağlı değilse göndermez (bağlanınca <see cref="ResubscribeLaddersAsync"/> gönderir);
+        /// gönderim başarısızsa işareti kaldırır ki sonraki istekte tekrar denensin.
+        /// </summary>
+        private async Task SendLadderSubscribeAsync(long orderbookId)
+        {
+            if (_engine is null || ds_client?.IsConnected != true) return;
+            if (!_ladderCache.TryMarkSubscribed(orderbookId)) return;
+            if (!await _engine.LadderSubscribeAsync(orderbookId))
+            {
+                _ladderCache.UnmarkSubscribed(orderbookId);
+                AppLogger.Instance.Log("WARNING", $"Ladder aboneliği gönderilemedi: {orderbookId}");
+            }
+        }
+
+        /// <summary>Engine'e (yeniden) bağlanınca web'den istenmiş tüm ladder'lara tekrar abone olur.</summary>
+        private async Task ResubscribeLaddersAsync()
+        {
+            try
+            {
+                var ids = _ladderCache.Reset();
+                foreach (var id in ids)
+                    await SendLadderSubscribeAsync(id);
+                if (ids.Length > 0)
+                    AppLogger.Instance.Log("INFO", $"Ladder abonelikleri yenilendi: {ids.Length}");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Instance.Log("ERROR", $"Ladder abonelikleri yenilenemedi: {ex.Message}");
+            }
         }
 
         // =====================================================================

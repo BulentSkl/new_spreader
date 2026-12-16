@@ -30,7 +30,8 @@ namespace SpreadGW.Engine
     public class LadderCache
     {
         private readonly ConcurrentDictionary<long, LadderBook> _books      = new();
-        private readonly HashSet<long>                          _subscribed = new();
+        private readonly HashSet<long>                          _subscribed = new();   // engine'e abonelik gönderilmiş
+        private readonly HashSet<long>                          _wanted     = new();   // web'den istenmiş (bağlantı yenilenince tekrar abone olunur)
         private readonly object                                 _subLock    = new();
 
         public void ApplySnapshot(LadderSnapshot snap)
@@ -85,9 +86,36 @@ namespace SpreadGW.Engine
             lock (_subLock) return _subscribed.Contains(orderbookId);
         }
 
-        public void MarkSubscribed(long orderbookId)
+        /// <summary>Web'den istenen kitabı kaydeder; engine bağlantısı yenilenince yeniden abone olunur.</summary>
+        public void Want(long orderbookId)
         {
-            lock (_subLock) _subscribed.Add(orderbookId);
+            lock (_subLock) _wanted.Add(orderbookId);
+        }
+
+        /// <summary>Abonelik henüz gönderilmemişse işaretler ve true döner.</summary>
+        public bool TryMarkSubscribed(long orderbookId)
+        {
+            lock (_subLock) return _subscribed.Add(orderbookId);
+        }
+
+        /// <summary>Gönderilemeyen aboneliğin işaretini kaldırır (sonraki istekte tekrar denenir).</summary>
+        public void UnmarkSubscribed(long orderbookId)
+        {
+            lock (_subLock) _subscribed.Remove(orderbookId);
+        }
+
+        /// <summary>
+        /// Engine bağlantısı koptu/yenilendi: engine abonelikleri sıfırladığı için gönderilmiş işaretleri ve
+        /// eskimiş kitapları temizler. İstenen kitapların listesini döner.
+        /// </summary>
+        public long[] Reset()
+        {
+            lock (_subLock)
+            {
+                _subscribed.Clear();
+                _books.Clear();
+                return _wanted.ToArray();
+            }
         }
 
         private static void AddLevel(LadderBook book, long price, long qty, int count, sbyte side)

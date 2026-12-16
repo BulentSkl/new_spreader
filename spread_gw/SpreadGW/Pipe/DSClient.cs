@@ -22,6 +22,10 @@ namespace SpreadGW.Pipe
         public event EventHandler<LadderDelta> OnLadderDelta;
         /// <summary>Endeks değeri; ikinci değer envelope zaman damgası (ms).</summary>
         public event EventHandler<(IndexValue Value, long Timestamp)> OnIndexValue;
+        /// <summary>Engine bağlantısı kuruldu (ilk bağlantı ve her yeniden bağlantı).</summary>
+        public event EventHandler OnConnected;
+        /// <summary>Engine bağlantısı koptu; engine bu bağlantıya ait ladder aboneliklerini sıfırlar.</summary>
+        public event EventHandler OnDisconnected;
 
 
         private readonly string _socketPath;
@@ -75,6 +79,9 @@ namespace SpreadGW.Pipe
             var token = _cancellationTokenSource.Token;
             _ = Task.Run(() => ReceiveLoopAsync(stream, queue, token));
             _ = Task.Run(() => ProcessingLoop(queue, token));
+
+            try { OnConnected?.Invoke(this, EventArgs.Empty); }
+            catch (Exception ex) { AppLogger.Instance.Log("ERROR", $"OnConnected handler: {ex.Message}"); }
         }
 
         private void CloseConnection()
@@ -170,6 +177,8 @@ namespace SpreadGW.Pipe
                 lock (_connLock)
                     if (ReferenceEquals(_stream, stream)) { _stream = null; _socket = null; }
                 try { stream.Dispose(); } catch { }
+                try { OnDisconnected?.Invoke(this, EventArgs.Empty); }
+                catch (Exception ex) { AppLogger.Instance.Log("ERROR", $"OnDisconnected handler: {ex.Message}"); }
                 _ = Task.Run(() => ConnectWithRetryAsync());
             }
         }
