@@ -116,6 +116,8 @@ export function SpreadChart({ api, params }: IDockviewPanelProps<SpreadChartPara
   const chartRef = useRef<IChartApi | null>(null)
   const candleRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const yieldRef = useRef<ISeriesApi<'Line'> | null>(null)
+  /** Son bar'ın bid ve ask kapanışı: mumlar hangi taraftan çizilirse çizilsin ikisi de gösterilir */
+  const quoteLines = useRef<{ bid: IPriceLine; ask: IPriceLine } | null>(null)
   const barsRef = useRef<ChartBar[]>([])
   const barIndex = useRef<Map<number, ChartBar>>(new Map())
   const sideRef = useRef(side)
@@ -165,7 +167,13 @@ export function SpreadChart({ api, params }: IDockviewPanelProps<SpreadChartPara
     })
     const candles = chart.addSeries(CandlestickSeries, {
       priceFormat: { type: 'price', precision: 0, minMove: 1 },
+      // Son değer çizgisi yerine aşağıdaki Bid / Ask çizgileri kullanılır
+      priceLineVisible: false,
+      lastValueVisible: false,
     })
+    const quoteLine = (title: string) =>
+      candles.createPriceLine({ price: 0, title, lineWidth: 1, lineStyle: LineStyle.Solid, lineVisible: false, axisLabelVisible: false })
+    quoteLines.current = { bid: quoteLine('Bid'), ask: quoteLine('Ask') }
     const yld = chart.addSeries(LineSeries, {
       priceScaleId: 'left',
       lineWidth: 1,
@@ -185,6 +193,7 @@ export function SpreadChart({ api, params }: IDockviewPanelProps<SpreadChartPara
     return () => {
       chart.remove()
       chartRef.current = candleRef.current = yieldRef.current = null
+      quoteLines.current = null
       lines.clear()
     }
   }, [])
@@ -214,6 +223,8 @@ export function SpreadChart({ api, params }: IDockviewPanelProps<SpreadChartPara
         wickDownColor: c.down,
       })
       yieldRef.current?.applyOptions({ color: c.yld })
+      quoteLines.current?.bid.applyOptions({ color: c.buy })
+      quoteLines.current?.ask.applyOptions({ color: c.sell })
       for (const [tid, line] of linesRef.current) {
         const t = shownTicketsRef.current.find((x) => x.ticketId === tid)
         if (t) line.applyOptions({ color: t.side === 'Buy' ? c.buy : c.sell })
@@ -248,6 +259,15 @@ export function SpreadChart({ api, params }: IDockviewPanelProps<SpreadChartPara
     yieldRef.current?.setData(bars.map((b) => toYield(b, s)))
     setLastBar(bars.at(-1) ?? null)
   }, [])
+
+  // Son bar'ın bid ve ask kapanış çizgileri
+  useEffect(() => {
+    const q = quoteLines.current
+    if (!q) return
+    const show = lastBar != null
+    q.bid.applyOptions({ price: lastBar?.bc ?? 0, lineVisible: show, axisLabelVisible: show })
+    q.ask.applyOptions({ price: lastBar?.ac ?? 0, lineVisible: show, axisLabelVisible: show })
+  }, [lastBar])
 
   // Bid / Ask değişimi: yeniden çekmeden çiz
   useEffect(() => {
