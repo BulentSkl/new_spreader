@@ -23,6 +23,8 @@ namespace SpreadGW.Geneks.Hisse
         public string VendorPass { get; set; }
         public string StaticOTP { get; set; }
         public string SourceIP { get; set; }
+        /// <summary>true: LOGIN + OTPLOGIN yerine DEALERLOGIN ile giriş yapılır (config: dealer_login = 1).</summary>
+        public bool UseDealerLogin { get; set; }
       
         public ChannelStatus Status { get; set; }
      
@@ -95,7 +97,10 @@ namespace SpreadGW.Geneks.Hisse
             accDetail.VendorPass = VendorPass;
             accDetail.ClientIP = SourceIP;
             session_error_count = 0;
-            Login();
+            if (UseDealerLogin)
+                DealerLogin();
+            else
+                Login();
         }
 
  
@@ -510,6 +515,42 @@ namespace SpreadGW.Geneks.Hisse
             {
                 this.Status = ChannelStatus.LoginFailed;
                AppLogger.Instance.Log("ERROR", $"{AccountName} Login Failed! :" + loginResp.Message);
+            }
+        }
+
+        /// <summary>
+        /// Dealer girişi: DEALERLOGIN yanıtındaki SID ile oturum doğrudan açılır, OTPLOGIN çağrılmaz.
+        /// </summary>
+        public void DealerLogin()
+        {
+            string cmd = new DEALERLOGIN_REQ().getCmd(this.accDetail);
+            string data;
+            try
+            {
+                data = this.RequestUrl(cmd);
+            }
+            catch (Exception ex)
+            {
+                throw new Exception(ex.Message);
+            }
+
+            if (string.IsNullOrEmpty(data))
+                return;
+
+            LOGIN_RESP loginResp = new LOGIN_RESP(data);
+            if (loginResp.Success)
+            {
+                SessionID = loginResp.SID;
+                accDetail.SessionID = loginResp.SID;
+                AppLogger.Instance.Log("INFO", $"{AccountName} SPOT Dealer Login successful, setting status to LoggedOn...");
+                this.Status = ChannelStatus.LoggedOn;
+                Thread.Sleep(500);
+                this.CallExpSure();
+            }
+            else
+            {
+                this.Status = ChannelStatus.LoginFailed;
+                AppLogger.Instance.Log("ERROR", $"{AccountName} Dealer Login Failed! :" + loginResp.Message);
             }
         }
 

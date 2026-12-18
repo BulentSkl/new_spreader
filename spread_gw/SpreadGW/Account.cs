@@ -50,6 +50,7 @@ public class Account
                     spot_web.VendorPass = wconfig.vendor_pass;
                     spot_web.StaticOTP = wconfig.static_otp;
                     spot_web.SourceIP = wconfig.src_ip;
+                    spot_web.UseDealerLogin = wconfig.dealer_login == 1;
                    // spot_web.OnMarginChanged += on_spot_web_margin_changed;
                     spot_web.Logger = new SimpleLogger( AppSettings.TempPath, $"acc_web_spot_{AccountID}", TimeSpan.Zero);
                 }

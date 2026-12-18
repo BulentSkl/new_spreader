@@ -12,5 +12,7 @@ namespace SpreadGW
         public string static_otp { get; set; }
         public string src_ip { get; set; }
         public int enabled { get; set; }
+        /// <summary>1: LOGIN + OTPLOGIN yerine DEALERLOGIN ile giriş (şimdilik yalnızca spot kanal).</summary>
+        public int dealer_login { get; set; }
     }
 }
