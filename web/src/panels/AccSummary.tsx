@@ -57,3 +57,30 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone?: 'up'
     </div>
   )
 }
+
+/** Üst bardaki satır içi hesap özeti: "T 1.234  T+1 5.678 …" (seçili hesap). */
+export function TopBarAccSummary() {
+  const [accountId, data] = useSelectedAccountData()
+  if (accountId == null) return null
+  const spot: Margin | undefined = data.margins.get('SPOT')
+  const viop: Margin | undefined = data.margins.get('VIOP')
+  const num = (v: number | undefined) => (v == null || !Number.isFinite(v) ? '—' : fmtNumber(v, 0))
+  const items: [string, number | undefined, string?][] = [
+    ['T', spot?.available],
+    ['T+1', spot?.t1Cash],
+    ['T+2', spot?.t2Cash],
+    ['Gün içi', spot?.intradayNet, spot ? (spot.intradayNet >= 0 ? 'up' : 'down') : undefined],
+    ['VİOP', viop?.available],
+  ]
+  return (
+    <div className="tb-acc" title={spot?.apiConnected ? 'Aracı kurum API bağlı' : 'Aracı kurum API bağlı değil'}>
+      <span className={`api-dot ${spot?.apiConnected ? 'on' : ''}`} />
+      {items.map(([label, v, tone]) => (
+        <span key={label} className="tb-acc-item">
+          <span className="tb-acc-label">{label}</span>
+          <span className={`num ${tone ?? ''}`}>{num(v)}</span>
+        </span>
+      ))}
+    </div>
+  )
+}

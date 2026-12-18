@@ -9,6 +9,7 @@ import { visiblePanels, type PanelDef } from '../workspace/panelRegistry'
 import { addPanelOfType } from '../workspace/defaultLayout'
 import { useAccounts } from '../stores/account'
 import { THEMES, useTheme } from '../stores/theme'
+import { TopBarAccSummary } from '../panels/AccSummary'
 
 const statusText = {
   connected: 'Bağlı',
@@ -207,6 +208,7 @@ export function TopBar() {
       <AddPanelMenu />
       <ProfileMenu />
       <AccountSelect />
+      <TopBarAccSummary />
       <div className="topbar-spacer" />
       {marketTime && <span className="num muted" title="Piyasa saati">{marketTime}</span>}
       <span className={`conn ${status}`}>
