@@ -56,7 +56,7 @@ namespace SpreadGW.Geneks.Hisse
         public string RequestUrl(string paremeters, string method = "POST")
         {
             if (this.Logger != null )
-               this.Logger.Log($"> Request :{DateTime.Now:HH:mm:ss} -- URL: {paremeters}");
+               this.Logger.Log($"> Request :{DateTime.Now:HH:mm:ss} -- URL: {GeneksLogMask.Apply(paremeters)}");
             HttpWebRequest webRequest = WebRequest.Create(string.Format($"{URL}?{0}", paremeters)) as HttpWebRequest;
             byte[] requestData = Encoding.Default.GetBytes(paremeters);
 
