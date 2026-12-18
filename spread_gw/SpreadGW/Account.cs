@@ -51,6 +51,7 @@ public class Account
                     spot_web.StaticOTP = wconfig.static_otp;
                     spot_web.SourceIP = wconfig.src_ip;
                     spot_web.UseDealerLogin = wconfig.dealer_login == 1;
+                    spot_web.HashingType = wconfig.hashing_type ?? PasswordHashing.Default;
                    // spot_web.OnMarginChanged += on_spot_web_margin_changed;
                     spot_web.Logger = new SimpleLogger( AppSettings.TempPath, $"acc_web_spot_{AccountID}", TimeSpan.Zero);
                 }
@@ -90,6 +91,7 @@ public class Account
                     viop_web.VendorPass = wconfig.vendor_pass;
                     viop_web.StaticOTP = wconfig.static_otp;      
                     viop_web.SourceIP = wconfig.src_ip;              
+                    viop_web.HashingType = wconfig.hashing_type ?? PasswordHashing.Default;
                     viop_web.Logger = new SimpleLogger(AppSettings.TempPath, $"acc_web_viop_{AccountID}", TimeSpan.Zero);
                     viop_web.Init();
                 }

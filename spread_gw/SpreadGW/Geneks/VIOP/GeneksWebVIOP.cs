@@ -42,6 +42,8 @@ namespace SpreadGW.Geneks.VIOP
         public List<Position> Positions { get; private set; } = new List<Position>();
         public MarginInfo Margin { get; } = new MarginInfo();
         public string SourceIP { get; internal set; }
+        /// <summary>Şifre gönderim biçimi: 0 açık, 1 MD5, 2 SHA-256 (config: hashing_type).</summary>
+        public int HashingType { get; set; } = PasswordHashing.Default;
 
         private List<VIOPEmir> _emirler = new List<VIOPEmir>();
 
@@ -91,7 +93,7 @@ namespace SpreadGW.Geneks.VIOP
         {
             accDetail.KullaniciKodu = this.UserName;
             accDetail.HesapNo = this.AccountNo;
-            accDetail.EncPassword = GenEncrypt.ComputeSha256Hash(this.Password);
+            accDetail.EncPassword = PasswordHashing.Encode(this.Password, HashingType);
             // accDetail.EncPassword = "d4a18ba1545e85667d49b51ef83ca1b460337a3bd2a35d4a621c3bf945bc4508";
             accDetail.VendorID = this.VendorID;
             accDetail.VendorPass = this.VendorPass;

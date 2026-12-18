@@ -14,5 +14,7 @@ namespace SpreadGW
         public int enabled { get; set; }
         /// <summary>1: LOGIN + OTPLOGIN yerine DEALERLOGIN ile giriş (şimdilik yalnızca spot kanal).</summary>
         public int dealer_login { get; set; }
+        /// <summary>Şifre gönderim biçimi: 0 açık, 1 MD5, 2 SHA-256. Yoksa 2 (önceki davranış).</summary>
+        public int? hashing_type { get; set; }
     }
 }

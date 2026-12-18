@@ -25,6 +25,8 @@ namespace SpreadGW.Geneks.Hisse
         public string SourceIP { get; set; }
         /// <summary>true: LOGIN + OTPLOGIN yerine DEALERLOGIN ile giriş yapılır (config: dealer_login = 1).</summary>
         public bool UseDealerLogin { get; set; }
+        /// <summary>Şifre gönderim biçimi: 0 açık, 1 MD5, 2 SHA-256 (config: hashing_type).</summary>
+        public int HashingType { get; set; } = PasswordHashing.Default;
       
         public ChannelStatus Status { get; set; }
      
@@ -92,7 +94,7 @@ namespace SpreadGW.Geneks.Hisse
             accDetail.KullaniciKodu = UserName;
             accDetail.HesapNo = AccountNo;
             accDetail.Password = Password;
-            accDetail.EncPassword = GenEncrypt.ComputeSha256Hash(Password);
+            accDetail.EncPassword = PasswordHashing.Encode(Password, HashingType);
             accDetail.VendorID = VendorID;
             accDetail.VendorPass = VendorPass;
             accDetail.ClientIP = SourceIP;
