@@ -43,6 +43,15 @@ function currentSpread(t: Ticket): number | null {
   return t.side === 'Buy' ? k.bidSpreadMM : k.askSpreadMM
 }
 
+/** BIST emir durum kodu (FIX OrdStatus) → açıklama */
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  N: 'Yeni',
+  A: 'Kısmi Ger.',
+  F: 'Gerçekleşti',
+  C: 'İptal',
+  R: 'Ret',
+}
+
 export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
   const [accountId, data] = useSelectedAccountData()
   const symbols = useMarket((s) => s.symbols)
@@ -122,7 +131,22 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
       { field: 'side', headerName: 'Yön', initialWidth: 64, cellClass: sideClass },
       { field: 'execType', headerName: 'Tip', initialWidth: 56, valueFormatter: (p) => (p.value === 1 ? 'LM' : 'MM') },
       { field: 'quantity', headerName: 'Lot', initialWidth: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'cumQty', headerName: 'Gerç.', initialWidth: 70, type: 'numeric', cellClass: 'num' },
+      {
+        field: 'cumQty',
+        headerName: 'Gerç.',
+        initialWidth: 70,
+        type: 'numeric',
+        cellClass: 'num',
+        // Gerçekleşme oranı kadar soldan transparan yeşil dolgu
+        cellStyle: (p) => {
+          const q = p.data?.quantity ?? 0
+          const pct = q > 0 ? Math.min(100, Math.max(0, ((p.data?.cumQty ?? 0) / q) * 100)) : 0
+          return pct > 0
+            ? { background: `linear-gradient(to right, color-mix(in srgb, var(--sp-up) 28%, transparent) ${pct}%, transparent ${pct}%)` }
+            : { background: 'none' }
+        },
+        tooltipValueGetter: (p) => (p.data && p.data.quantity > 0 ? `%${Math.round((p.data.cumQty / p.data.quantity) * 100)} gerçekleşti` : null),
+      },
       { field: 'leavesQty', headerName: 'Kalan', initialWidth: 70, type: 'numeric', cellClass: 'num' },
       {
         field: 'spread',
@@ -174,7 +198,21 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
       { field: 'leavesQty', headerName: 'Kalan', initialWidth: 70, type: 'numeric', cellClass: 'num' },
       { field: 'price', headerName: 'Fiyat', initialWidth: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(2) },
       { field: 'avgPrice', headerName: 'Ort. Fiyat', initialWidth: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
-      { field: 'orderStatus', headerName: 'Durum', initialWidth: 110 },
+      {
+        field: 'orderStatus',
+        headerName: 'Durum',
+        initialWidth: 110,
+        valueFormatter: (p) => ORDER_STATUS_LABEL[p.value as string] ?? p.value ?? '',
+        tooltipValueGetter: (p) => (p.value ? `Kod: ${p.value}` : null),
+      },
+      {
+        field: 'statusReason',
+        headerName: 'Neden',
+        initialWidth: 180,
+        // R: ret nedeni (kırmızı), C: iptal nedeni
+        cellClass: (p) => (p.data?.orderStatus === 'R' ? 'down' : 'muted'),
+        tooltipValueGetter: (p) => (p.data?.statusReason ? `${p.data.statusReason} (kod ${p.data.cancelReason})` : null),
+      },
       { field: 'description', headerName: 'Açıklama', initialFlex: 1, minWidth: 120, cellClass: 'muted' },
       { field: 'orderToken', headerName: 'Token', initialWidth: 120, cellClass: 'num muted' },
       { field: 'ticketId', headerName: 'T.ID', initialWidth: 110, type: 'numeric', cellClass: 'num muted' },

@@ -109,6 +109,8 @@ export interface Order {
   orderStatus: string
   description: string
   cancelReason: number
+  /** Ret edilmiş emirde ret nedeni (bilinmiyorsa "Kod N"), diğerlerinde boş */
+  statusReason?: string // R: ret nedeni, C: iptal nedeni
   timeStamp: string
 }
 

@@ -123,6 +123,9 @@ function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
   ]
 }
 
+/** pairs.pairtype: 0 spot ↔ vadeli, 1 yakın ↔ uzak vadeli */
+const PAIR_TYPE_LABEL: Record<number, string> = { 0: 'Spot-Future', 1: 'Calendar' }
+
 export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams>) {
   const rows = useMarket((s) => s.rows)
   const loaded = useMarket((s) => s.loaded)
@@ -207,7 +210,7 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
         />
         <select
           className="sp-input hide-narrow"
-          style={{ width: 90 }}
+          style={{ width: 110 }}
           value={String(pairType)}
           onChange={(e) => {
             const v = e.target.value === 'all' ? 'all' : Number(e.target.value)
@@ -219,7 +222,7 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
           <option value="all">Tümü</option>
           {pairTypes.map((t) => (
             <option key={t} value={t}>
-              Tip {t}
+              {PAIR_TYPE_LABEL[t] ?? `Tip ${t}`}
             </option>
           ))}
         </select>
