@@ -23,13 +23,14 @@ public sealed record OrderDto(
     long OrderBookId, string Symbol, string OrderToken, string OrigOrderToken, string Channel,
     long TicketId, long PairId, long AccountId, string Side, long OrderId,
     long Quantity, long CumQty, long LeavesQty, decimal Price, decimal AvgPrice,
-    long TimeInForce, long OrderState, string OrderStatus, string Description, long CancelReason, DateTime TimeStamp)
+    long TimeInForce, long OrderState, string OrderStatus, string Description, long CancelReason, string StatusReason, DateTime TimeStamp)
 {
     public static OrderDto From(BIST_Order o) => new(
         o.OrderBookID, o.Symbol ?? "", o.OrderToken ?? "", o.OrigOrderToken ?? "", o.Channel ?? "",
         o.TicketID, o.PairID, o.AccountID, o.Side ?? "", o.OrderID,
         o.Quantity, o.CumQty, o.LeavesQty, o.Price, o.AvgPrice,
-        o.TimeInForce, o.OrderState, o.OrderStatus ?? "", o.Description ?? "", o.CancelReason, o.TimeStamp);
+        o.TimeInForce, o.OrderState, o.OrderStatus ?? "", o.Description ?? "", o.CancelReason,
+        OrderReasons.For(o.OrderStatus, o.CancelReason), o.TimeStamp);
 }
 
 public sealed record PairPositionDto(

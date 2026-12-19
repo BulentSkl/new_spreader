@@ -97,6 +97,7 @@ namespace SpreadGW
 
             // ---------- Pipeline ----------
             var app = builder.Build();
+            SpreadGW.Web.OrderReasons.Load(app.Services.GetRequiredService<NpgsqlDataSource>(), app.Logger);
 
             app.UseForwardedHeaders(new ForwardedHeadersOptions
             {
