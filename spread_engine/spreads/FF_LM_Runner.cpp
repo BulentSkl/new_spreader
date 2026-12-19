@@ -500,6 +500,20 @@ void FF_LM_Runner::HandleReplaceRejected(const OrderTokenInfo tokinfo, std::shar
 
 void FF_LM_Runner::HandleOrderRejected(const OrderTokenInfo tokinfo, std::shared_ptr<exch_order> order)
 {
+    // Uzak vade limit emri reddedildi: kabul hiç gelmeyecek, ticket'ı Rejected olarak kapat
+    auto ticket = ticket_;
+    if (ticket && order &&
+        (order->OrderToken == ticket->GetAwaitingFutureLimitToken() ||
+         order->OrigOrderToken == ticket->GetAwaitingFutureLimitToken()))
+    {
+        ticket->SetFutLimitOrder(nullptr);
+        ticket->SetAwaitingFutureLimitToken("");
+        ticket->SetStatus("Rejected");
+        ticket->SetReason("Uzak vade emri reddedildi (kod " + std::to_string(order->CancelReason) + ")");
+        SetDone();
+        DSGateway::instance().send_object(ticket);
+    }
+
     if (tokinfo.Market == 'F')
     {
     }

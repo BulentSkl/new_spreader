@@ -603,6 +603,20 @@ void LM_Runner_v2::HandleOrderRejected(const OrderTokenInfo tokinfo, std::shared
     //  std::cout << "LM_Runner::HandleOrderRejected: " << tokinfo.TicketID << ", Market: " << tokinfo.Market << std::endl;
     if (tokinfo.Market == 'V')
     {
+        // VİOP limit emri reddedildi: kabul hiç gelmeyecek, ticket'ı Rejected olarak kapat
+        // (aksi hâlde WaitingFutLimitAccept'te sonsuza dek "New" görünerek kalıyordu)
+        auto ticket = ticket_;
+        if (ticket && order &&
+            (order->OrderToken == ticket->GetAwaitingFutureLimitToken() ||
+             order->OrigOrderToken == ticket->GetAwaitingFutureLimitToken()))
+        {
+            ticket->SetFutLimitOrder(nullptr);
+            ticket->SetAwaitingFutureLimitToken("");
+            ticket->SetStatus("Rejected");
+            ticket->SetReason("VIOP emri reddedildi (kod " + std::to_string(order->CancelReason) + ")");
+            SetDone();
+            DSGateway::instance().send_object(ticket);
+        }
     }
     else if (tokinfo.Market == 'S') // Spot
     {
