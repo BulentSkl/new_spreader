@@ -33,6 +33,8 @@ export const symKey = (p: Pick<SymbolPosition, 'symbol' | 'market'>) => `${p.mar
 
 export const DONE_TICKET = new Set(['Filled', 'Canceled', 'Cancelled', 'Rejected', 'Done'])
 export const isOrderDone = (o: Order) => o.leavesQty <= 0
+/** Emir zinciri anahtarı: düzeltmede orderToken değişir, origOrderToken sabit kalır (DB de bununla tutuyor). */
+export const orderKey = (o: Pick<Order, 'orderToken' | 'origOrderToken'>) => o.origOrderToken || o.orderToken
 
 interface AccountState {
   userId: number | null
@@ -66,7 +68,7 @@ export const useAccounts = create<AccountState>((set, get) => {
     if (t.status === 'Rejected' && prev?.status !== 'Rejected')
       notify('error', `Ticket reddedildi: ${t.ticker} ${t.side} ${t.quantity}`, t.reason)
   })
-  onServerEvent('order', (o) => patch(o.accountId, (d) => ({ orders: upsert(d.orders, o.orderToken, o) })))
+  onServerEvent('order', (o) => patch(o.accountId, (d) => ({ orders: upsert(d.orders, orderKey(o), o) })))
   onServerEvent('pairPosition', (p) => patch(p.accountId, (d) => ({ pairPositions: upsert(d.pairPositions, p.pairId, p) })))
   onServerEvent('symbolPositions', (list) => {
     if (!list.length) return
@@ -124,7 +126,7 @@ export const useAccounts = create<AccountState>((set, get) => {
           loading: false,
           error: null,
           tickets: new Map(s.tickets.map((t) => [t.ticketId, t])),
-          orders: new Map(s.orders.map((o) => [o.orderToken, o])),
+          orders: new Map(s.orders.map((o) => [orderKey(o), o])),
           pairPositions: new Map(s.pairPositions.map((p) => [p.pairId, p])),
           symbolPositions: new Map(s.symbolPositions.filter((p) => p.openQty !== 0).map((p) => [symKey(p), p])),
           margins: new Map(s.margins.map((m) => [m.channelName, m])),

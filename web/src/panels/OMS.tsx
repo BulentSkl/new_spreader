@@ -5,7 +5,7 @@ import { AgGridReact } from 'ag-grid-react'
 import type { ColDef, ColumnState, GridApi, ICellRendererParams, ValueFormatterParams } from 'ag-grid-community'
 import { gridTheme } from './agTheme'
 import { ColumnsMenu } from '../components/ColumnsMenu'
-import { DONE_TICKET, isOrderDone, useSelectedAccountData } from '../stores/account'
+import { DONE_TICKET, isOrderDone, orderKey, useSelectedAccountData } from '../stores/account'
 import { useMarket } from '../stores/market'
 import { commands } from '../api/commands'
 import { confirmDialog, FormDialog } from '../components/Dialogs'
@@ -353,7 +353,7 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
           <AgGridReact<Ticket> key="t" {...common} rowData={tickets} columnDefs={ticketCols} getRowId={(p) => String(p.data.ticketId)} />
         )}
         {!data.error && tab === 'orders' && (
-          <AgGridReact<Order> key="o" {...common} rowData={orders} columnDefs={orderCols} getRowId={(p) => p.data.orderToken} />
+          <AgGridReact<Order> key="o" {...common} rowData={orders} columnDefs={orderCols} getRowId={(p) => orderKey(p.data)} />
         )}
         {!data.error && tab === 'stops' && (
           <AgGridReact<StopOrder> key="s" {...common} rowData={stops} columnDefs={stopCols} getRowId={(p) => String(p.data.stopOrderId)} />
