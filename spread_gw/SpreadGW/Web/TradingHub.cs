@@ -131,6 +131,9 @@ public sealed class TradingHub(WebDb db, WebBridge bridge, IServiceProvider sp, 
     public Task<CommandResult> RebuildSymbolPositions(long accountId) =>
         RunAsync(accountId, nameof(RebuildSymbolPositions), gw => Task.FromResult(gw.RebuildSymbolPositions(accountId)));
 
+    public Task<CommandResult> AssignExecutionsToPair(AssignExecutionsCmd c) =>
+        RunAsync(c.AccountId, nameof(AssignExecutionsToPair), gw => Task.Run(() => gw.AssignExecutionsToPair(c, CurrentUser())));
+
     public Task<CommandResult> RequestBackOfficePositions(long accountId) =>
         RunAsync(accountId, nameof(RequestBackOfficePositions), gw => Task.Run(() => gw.RequestBackOfficePositions(accountId)));
 

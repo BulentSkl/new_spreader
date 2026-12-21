@@ -66,6 +66,10 @@ export const commands = {
 
   cancelStopOrder: (accountId: number, stopOrderId: number) => run('CancelStopOrder', { accountId, stopOrderId }),
 
+  /** Pair'e bağlanmamış gerçekleşmeleri spread pozisyonuna bağlar (eksik bacak). Başarıda id = bağlanan adet. */
+  assignExecutionsToPair: (c: { accountId: number; pairId: number; executionIds: number[] }) =>
+    run('AssignExecutionsToPair', c, 'Gerçekleşmeler spread pozisyonuna bağlandı'),
+
   reloadPositions: (accountId: number) => invoke<CommandResult>('ReloadPositions', accountId),
   rebuildSymbolPositions: (accountId: number) => invoke<CommandResult>('RebuildSymbolPositions', accountId),
   brokerLogin: (accountId: number) => invoke<CommandResult>('BrokerLogin', accountId),

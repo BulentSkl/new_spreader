@@ -42,6 +42,14 @@ public sealed record PairPositionDto(
         p.LastUpdate, p.HasError != 0, p.ErrorMessage ?? "");
 }
 
+/// <summary>Pair'e bağlanmamış gerçekleşme ("Eksik bacağı tamamla" penceresi). Market: S/V/N/F.</summary>
+public sealed record UnassignedExecutionDto(long Id, string Symbol, string Market, string Side, long Qty, decimal Price,
+    DateTime TimeStamp, string OrderToken, bool IsFuture)
+{
+    public static UnassignedExecutionDto From(PairExecutionRow r) =>
+        new(r.Id, r.Symbol, r.Market, r.Side, r.Qty, r.Price, r.TimeStamp, r.OrderToken, PairLegs.IsFutureMarket(r.Market));
+}
+
 public sealed record SymbolPositionDto(long AccountId, string Symbol, string Market, string Side, long OpenQty, decimal AvgPrice)
 {
     public static SymbolPositionDto From(SymbolPosSum s) =>

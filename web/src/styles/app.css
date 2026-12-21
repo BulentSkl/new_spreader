@@ -449,3 +449,10 @@
 .tb-acc-label { color: var(--sp-text-dim); font-size: var(--fs-hdr); text-transform: uppercase; letter-spacing: .04em; }
 .tb-acc .num { font-variant-numeric: tabular-nums; font-weight: var(--w-orta); }
 @media (max-width: 1100px) { .tb-acc { display: none; } }
+
+/* ---------- Basit tablo (diyaloglar) ---------- */
+.sp-table { border-collapse: collapse; font-size: 12px; }
+.sp-table th { position: sticky; top: 0; background: var(--dl); text-align: left; font-weight: var(--w-orta); color: var(--sp-text-dim); padding: 5px 8px; border-bottom: 1px solid var(--sp-border); }
+.sp-table td { padding: 4px 8px; border-bottom: 1px solid var(--sp-border); white-space: nowrap; }
+.sp-table th.num, .sp-table td.num { text-align: right; }
+.sp-table tbody tr:hover { background: var(--sp-surface-3); }

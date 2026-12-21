@@ -24,4 +24,7 @@ public sealed record CancelOrderCmd(long AccountId, string OrderToken, string Ch
 public sealed record StopOrderCmd(long AccountId, long? StopOrderId, long OrderbookId, string Side, int Qty, int RuleType, decimal RuleValue, int Status);
 public sealed record CancelStopOrderCmd(long AccountId, long StopOrderId);
 
+/// <summary>Pair'e bağlanmamış gerçekleşmeleri (ladder / elle emir) spread pozisyonuna bağlar.</summary>
+public sealed record AssignExecutionsCmd(long AccountId, long PairId, long[] ExecutionIds);
+
 public sealed record JobCmd(long AccountId, long? JobId, string JobType, string JobName, string Status, string Parameters);

@@ -2,7 +2,7 @@ import { fmtNumber } from '../utils/format'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { AgGridReact } from 'ag-grid-react'
-import type { ColDef, ColumnState, GridApi, ValueFormatterParams } from 'ag-grid-community'
+import type { CellContextMenuEvent, ColDef, ColumnState, GridApi, ValueFormatterParams } from 'ag-grid-community'
 import { gridTheme } from './agTheme'
 import { ColumnsMenu } from '../components/ColumnsMenu'
 import { http } from '../api/http'
@@ -12,6 +12,7 @@ import { commands } from '../api/commands'
 import { confirmDialog } from '../components/Dialogs'
 import { notify } from '../stores/notify'
 import type { PairPosition, SymbolPosition } from '../api/types'
+import { AssignLegDialog } from './AssignLegDialog'
 
 /** Pozisyonlar (eski ucPositions): spread (pair) pozisyonları + sembol açık pozisyonları (canlı K/Z). */
 
@@ -55,6 +56,9 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
   const [symView, setSymView] = useState<SymView>(params.symView ?? 'all')
   const [, setNamesVer] = useState(0)
   const gridRef = useRef<GridApi | null>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; pos: PairPosition } | null>(null)
+  const [assignFor, setAssignFor] = useState<PairPosition | null>(null)
 
   const persist = useCallback((p: Partial<PositionsParams>) => api.updateParameters({ ...api.getParameters(), ...p }), [api])
 
@@ -129,6 +133,36 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
   useEffect(() => {
     gridRef.current?.refreshCells({ columns: ['curSpread'] })
   }, [tick])
+
+  const pairLabel = useCallback(
+    (pairId: number) => {
+      const r = pairById.get(pairId)
+      if (r) return pairDisplayName(r)
+      const n = pairNameCache.get(pairId)
+      return n ? `#${pairId} ${pairDisplayName(n)}` : `#${pairId}`
+    },
+    [pairById],
+  )
+
+  // Sağ tık menüsü: dışarı tıklayınca / Esc ile kapanır
+  useEffect(() => {
+    if (!ctxMenu) return
+    const close = () => setCtxMenu(null)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', key)
+    }
+  }, [ctxMenu])
+
+  const onPairContextMenu = (e: CellContextMenuEvent<PairPosition>) => {
+    const ev = e.event as MouseEvent | null
+    const box = bodyRef.current?.getBoundingClientRect()
+    if (!e.data || !ev || !box) return
+    setCtxMenu({ x: ev.clientX - box.left, y: ev.clientY - box.top, pos: e.data })
+  }
 
   const pairCols = useMemo<ColDef<PairPosition>[]>(
     () => [
@@ -283,15 +317,45 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
           </button>
         </div>
       </div>
-      <div className="panel-body">
+      <div className="panel-body" ref={bodyRef}>
         {data.error && <div className="placeholder down">Veri alınamadı: {data.error}</div>}
         {!data.error && tab === 'pairs' && (
-          <AgGridReact<PairPosition> key="p" {...common} rowData={pairRows} columnDefs={pairCols} getRowId={(p) => String(p.data.pairId)} />
+          <AgGridReact<PairPosition>
+            key="p"
+            {...common}
+            rowData={pairRows}
+            columnDefs={pairCols}
+            getRowId={(p) => String(p.data.pairId)}
+            preventDefaultOnContextMenu
+            onCellContextMenu={onPairContextMenu}
+          />
+        )}
+        {ctxMenu && (
+          <div className="sp-menu" style={{ left: ctxMenu.x, top: ctxMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="sp-menu-label">{pairLabel(ctxMenu.pos.pairId)}</div>
+            <button
+              className="sp-menu-item"
+              onClick={() => {
+                setAssignFor(ctxMenu.pos)
+                setCtxMenu(null)
+              }}
+            >
+              Eksik bacağı tamamla…
+            </button>
+          </div>
         )}
         {!data.error && tab === 'symbols' && (
           <AgGridReact<SymRow> key="s" {...common} rowData={symShown} columnDefs={symCols} getRowId={(p) => `${p.data.market}|${p.data.symbol}`} />
         )}
       </div>
+      {assignFor && accountId != null && (
+        <AssignLegDialog
+          accountId={accountId}
+          pos={data.pairPositions.get(assignFor.pairId) ?? assignFor}
+          label={pairLabel(assignFor.pairId)}
+          onClose={() => setAssignFor(null)}
+        />
+      )}
     </div>
   )
 }

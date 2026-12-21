@@ -1009,6 +1009,8 @@ namespace SpreadGW.DB
                                 Future_Quantity = DBUtilSQLT.ReadLong(reader["future_quantity"]),
                                 Spot_Quantity = DBUtilSQLT.ReadLong(reader["spot_quantity"]),
                                 AvgSpread = DBUtilSQLT.ReadDouble(reader["avgspread"]),
+                                // Okunmazsa sonraki kayıtta 0 ile ezilir
+                                AdjAvgSpread = DBUtilSQLT.ReadDouble(reader["adjavgspread"]),
                             };
                             positions.Add(pos);
                         }
@@ -1026,6 +1028,105 @@ namespace SpreadGW.DB
                 AppLogger.Instance.Log("ERROR", $"DB Error on GetPositions: {ex.Message}");
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Hesabın pair'e bağlı tüm gerçekleşmeleri, zaman sırasıyla (bacak ortalamalarını
+        /// yeniden kurmak için). Hata olursa null.
+        /// </summary>
+        internal List<PairExecutionRow> GetPairExecutions(long accountId)
+        {
+            try
+            {
+                using var conn = new NpgsqlConnection(_connectionString);
+                conn.Open();
+                using var cmd = new NpgsqlCommand(@"
+                    SELECT id, pairid, coalesce(symbol, ''), coalesce(market, ''), coalesce(side, ''), qty, price, timestamp,
+                           coalesce(ordertoken, '')
+                    FROM bist_executions
+                    WHERE accountid = @acc AND pairid > 0
+                    ORDER BY timestamp, id", conn);
+                cmd.Parameters.AddWithValue("@acc", accountId);
+                return ReadExecutionRows(cmd);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Instance.Log("ERROR", $"DB Error on GetPairExecutions: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Verilen sembollerde hiçbir pair'e bağlanmamış (ladder / elle emir) gerçekleşmeler, yeniden eskiye.
+        /// </summary>
+        internal List<PairExecutionRow> GetUnassignedExecutions(long accountId, string[] symbols, DateTime since)
+        {
+            using var conn = new NpgsqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new NpgsqlCommand(@"
+                SELECT id, coalesce(pairid, 0), coalesce(symbol, ''), coalesce(market, ''), coalesce(side, ''), qty, price, timestamp,
+                       coalesce(ordertoken, '')
+                FROM bist_executions
+                WHERE accountid = @acc AND coalesce(pairid, 0) = 0 AND symbol = ANY(@syms) AND timestamp >= @since
+                ORDER BY timestamp DESC, id DESC
+                LIMIT 500", conn);
+            cmd.Parameters.AddWithValue("@acc", accountId);
+            cmd.Parameters.AddWithValue("@syms", symbols);
+            cmd.Parameters.AddWithValue("@since", since);
+            return ReadExecutionRows(cmd);
+        }
+
+        /// <summary>
+        /// Seçilen gerçekleşmeleri pair'e bağlar. Yalnızca hâlâ bağlanmamış ve pair'in sembollerinden
+        /// olanlar güncellenir; aynı gerçekleşme iki kez bağlanamaz. Güncellenen satırlar döner.
+        /// </summary>
+        internal List<PairExecutionRow> AssignExecutionsToPair(long accountId, long pairId, long[] ids, string[] symbols)
+        {
+            using var conn = new NpgsqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new NpgsqlCommand(@"
+                UPDATE bist_executions SET pairid = @pair
+                WHERE id = ANY(@ids) AND accountid = @acc AND coalesce(pairid, 0) = 0 AND symbol = ANY(@syms)
+                RETURNING id, pairid, coalesce(symbol, ''), coalesce(market, ''), coalesce(side, ''), qty, price, timestamp,
+                          coalesce(ordertoken, '')", conn);
+            cmd.Parameters.AddWithValue("@pair", pairId);
+            cmd.Parameters.AddWithValue("@ids", ids);
+            cmd.Parameters.AddWithValue("@acc", accountId);
+            cmd.Parameters.AddWithValue("@syms", symbols);
+            return ReadExecutionRows(cmd);
+        }
+
+        /// <summary>Pair tanımı; vadesi geçmiş ve silinmiş pair'ler dahil (açık pozisyonu kalmış olabilir).</summary>
+        internal PairDef GetPairDefAny(long pairId)
+        {
+            using var conn = new NpgsqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new NpgsqlCommand(
+                "SELECT pairid, coalesce(pairtype, 0), coalesce(spotsymbol, ''), coalesce(futuresymbol, '') FROM pairs WHERE pairid = @pair", conn);
+            cmd.Parameters.AddWithValue("@pair", pairId);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read())
+                return null;
+            return new PairDef
+            {
+                PairID = r.GetInt64(0),
+                PairType = Convert.ToInt64(r.GetValue(1)),
+                SpotSymbol = r.GetString(2),
+                FutureSymbol = r.GetString(3),
+            };
+        }
+
+        private static List<PairExecutionRow> ReadExecutionRows(NpgsqlCommand cmd)
+        {
+            var list = new List<PairExecutionRow>();
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add(new PairExecutionRow(
+                    r.GetInt64(0), Convert.ToInt64(r.GetValue(1)), r.GetString(2), r.GetString(3), r.GetString(4),
+                    Convert.ToInt64(r.GetValue(5)), Convert.ToDecimal(r.GetValue(6)), r.GetDateTime(7), r.GetString(8)));
+            }
+            return list;
         }
 
         internal List<BIST_Execution> GetExecutions(long accountID)

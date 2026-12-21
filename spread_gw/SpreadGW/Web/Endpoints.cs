@@ -154,6 +154,16 @@ public static class Endpoints
             });
         });
 
+        // Spread pozisyonuna bağlanabilecek (pairid = 0) gerçekleşmeler: pair'in spot ve vadeli sembolleri, son N gün
+        accounts.MapGet("/{id:long}/pairs/{pairId:long}/unassigned-executions", async (long id, long pairId, int? days, ClaimsPrincipal u, WebDb db, IServiceProvider sp) =>
+        {
+            if (!await db.UserHasAccountAsync(u.GetUserId(), id)) return Results.Forbid();
+            var gw = sp.GetService<Gateway>();
+            if (gw is null) return Results.Ok(Array.Empty<UnassignedExecutionDto>());
+            var list = await Task.Run(() => gw.GetUnassignedExecutions(id, pairId, Math.Clamp(days ?? 10, 1, 90)));
+            return list is null ? Results.NotFound(new { error = "Pair bulunamadı." }) : Results.Ok(list);
+        });
+
         // ---------------- Botlar ----------------
         accounts.MapGet("/{id:long}/bots", async (long id, string? type, ClaimsPrincipal u, WebDb db, BotsQuery q) =>
         {

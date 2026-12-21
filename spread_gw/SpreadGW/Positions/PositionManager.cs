@@ -49,6 +49,9 @@ namespace SpreadGW.Positions
 
         private readonly HashSet<long> processed_tickets = new HashSet<long>();
 
+        // Pair bazinda bacak miktari/ortalamasi (ortalama spread icin). trade_lock altinda.
+        private readonly Dictionary<long, PairLegs> pair_legs = new Dictionary<long, PairLegs>();
+
         public bool SymbolOpenPosChanged => symbol_book.Changed;
 
         public long AccountID { get; private set; }
@@ -72,10 +75,8 @@ namespace SpreadGW.Positions
                 }
                 symbol_book.Load(AccountID);
 
-                  foreach (var pos in _positions.Values)
-                  {
-                      CalcPairAvgSpread(pos);
-                  }  
+                lock (trade_lock)
+                    RebuildPairLegs();
 
                 AppLogger.Instance.Log("INFO", "Positions initialized..");
             }
@@ -177,6 +178,92 @@ namespace SpreadGW.Positions
 
             var pair_pos = GetPairPosition(trade.PairID);
             pair_pos.UpdatePosition(isFuture, trade.Side, trade.Qty);
+            GetLegs(trade.PairID).Apply(trade.Market, trade.Side, trade.Qty, trade.Price);
+        }
+
+        private PairLegs GetLegs(long pair_id)
+        {
+            if (!pair_legs.TryGetValue(pair_id, out var legs))
+            {
+                legs = new PairLegs();
+                pair_legs[pair_id] = legs;
+            }
+            return legs;
+        }
+
+        // Bacak ortalamalarini pair'e bagli tum gerceklesmelerden yeniden kurar ve her pozisyonun
+        // ortalama spread'ini hesaplar. Gerceklesme gecmisi pozisyonla tutmayan pair'lerde DB'deki
+        // deger korunur. trade_lock altinda cagrilir.
+        private void RebuildPairLegs()
+        {
+            pair_legs.Clear();
+            var rows = SpreadDB.Instance.GetPairExecutions(AccountID);
+            if (rows == null)
+            {
+                // Gecmis okunamadi: hicbir pair'e guvenilmez, DB degerleri korunur.
+                foreach (var pos in _positions.Values)
+                    GetLegs(pos.PairID).Trusted = false;
+                return;
+            }
+
+            foreach (var r in rows)
+                GetLegs(r.PairId).Apply(r.Market, r.Side, r.Qty, r.Price);
+
+            foreach (var pos in _positions.Values)
+            {
+                var legs = GetLegs(pos.PairID);
+                legs.Trusted = legs.Matches(pos);
+                if (!legs.Trusted)
+                {
+                    AppLogger.Instance.Log("WARNING",
+                        $"Pair {pos.PairID}: gerceklesme gecmisi pozisyonla tutmuyor (vadeli {legs.Future.Qty}/{pos.Future_Quantity}, " +
+                        $"spot {legs.Spot.Qty}/{pos.Spot_Quantity}); ortalama spread DB'deki degerinde ({pos.AvgSpread}) birakildi.");
+                    continue;
+                }
+                double before = pos.AvgSpread;
+                ApplyAvgSpread(pos, legs);
+                if (pos.AvgSpread != before)
+                    SpreadDB.Instance.SavePairPosition(pos);
+            }
+        }
+
+        // Pozisyon kapandiysa bacaklari sifirlar; aksi halde guvenilir pair'de ortalama spread'i yazar.
+        private static void ApplyAvgSpread(PairPosition pos, PairLegs legs)
+        {
+            if (pos.Future_Quantity == 0 && pos.Spot_Quantity == 0)
+            {
+                legs.Reset();
+                pos.AvgSpread = 0;
+                return;
+            }
+            if (!legs.Trusted)
+                return;
+            if (legs.AvgSpread() is double spread)
+                pos.AvgSpread = Math.Round(spread, 4);
+        }
+
+        /// <summary>
+        /// Elle bağlanan gerçekleşmeleri (DB'de pairid'si yazılmış) pair pozisyonuna işler. Sembol
+        /// defterine dokunmaz: işlem oraya zaten yansımıştır.
+        /// </summary>
+        public PairPosition ApplyAssignedExecutions(long pair_id, IReadOnlyList<PairExecutionRow> rows)
+        {
+            lock (trade_lock)
+            {
+                var pos = GetPairPosition(pair_id);
+                var legs = GetLegs(pair_id);
+                foreach (var r in rows)
+                {
+                    pos.UpdatePosition(PairLegs.IsFutureMarket(r.Market), r.Side, r.Qty);
+                    legs.Apply(r.Market, r.Side, r.Qty, r.Price);
+                }
+                // Eksik bacak tamamlaninca gecmis pozisyonla tutabilir
+                if (!legs.Trusted && legs.Matches(pos))
+                    legs.Trusted = true;
+                ApplyAvgSpread(pos, legs);
+                SpreadDB.Instance.SavePairPosition(pos);
+                return pos;
+            }
         }
 
         // Sabah yuklenen fon_rapor/portfoy_kalemi verisinden SEMBOL defterini sifirdan kurar,
@@ -329,17 +416,12 @@ namespace SpreadGW.Positions
             return null;
         }
 
-        // Ortalama spread otomatik hesaplanmiyor.
-        //
-        // Onceki hesap, sembol lotlarini PairID'ye gore filtreleyip spot/vadeli bacaklari ayni
-        // takvim gunune denk gelmeleri sartiyla eslestiriyordu. Sembol defteri artik PairID
-        // tutmadigi icin bu kaynak yok; ustelik gun eslestirmesi bacaklari farkli gunlerde acilan
-        // pozisyonlari zaten hesaba katmiyordu.
-        //
-        // PairPosition.AvgSpread simdilik DB'deki degerini korur ve gerektiginde elle duzeltilir.
-        // Bu metot yalnizca islem akisiyla guncellenen bacak miktarlarini kalici hale getirir.
+        // Gerceklesme akisindan sonra cagrilir: pair'in ortalama spread'ini bacak ortalamalarindan
+        // (vadeli ort. - spot ort.) x 100 olarak gunceller ve pozisyonu kaydeder.
         public void CalcPairAvgSpread(PairPosition pair_pos)
         {
+            lock (trade_lock)
+                ApplyAvgSpread(pair_pos, GetLegs(pair_pos.PairID));
             SpreadDB.Instance.SavePairPosition(pair_pos);
         }
     }

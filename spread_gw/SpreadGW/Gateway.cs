@@ -379,10 +379,13 @@ namespace SpreadGW
                     if (AccountManager.Instance.TryGetAccount(execution.AccountID, out var account))
                     {
                         account.Positions.AddTrade(execution);
-                        var ppos = account.Positions.GetPairPosition(execution.PairID);
-
-                        account.Positions.CalcPairAvgSpread(ppos);
-                        web.PairPositionUpdated(ppos);
+                        // Pair'siz (ladder / elle) gerceklesmede pair 0 pozisyonu olusturulmasin
+                        if (execution.PairID > 0)
+                        {
+                            var ppos = account.Positions.GetPairPosition(execution.PairID);
+                            account.Positions.CalcPairAvgSpread(ppos);
+                            web.PairPositionUpdated(ppos);
+                        }
                     }
                 }
                 finally
@@ -882,6 +885,56 @@ namespace SpreadGW
             account.Positions.RebuildSymbolOpenPositionsFromReport(account.AccountName, account.spot_web, account.viop_web);
             web.PositionsReloaded(accountId);
             return CommandResult.Success();
+        }
+
+        /// <summary>Pair'in spot/vadeli sembolleri; aktif listede yoksa (vadesi geçmiş) DB'den.</summary>
+        private static PairDef? FindPairDef(long pairId) =>
+            PairStore.GetPairDef(pairId) ?? SpreadDB.Instance.GetPairDefAny(pairId);
+
+        private static string[] PairSymbols(PairDef def) =>
+            new[] { SymbolPositionBook.NormalizeSymbol(def.SpotSymbol), def.FutureSymbol ?? "" }
+                .Where(s => s.Length > 0).Distinct().ToArray();
+
+        /// <summary>Pair'in sembollerinde hiçbir pair'e bağlanmamış gerçekleşmeler. Pair yoksa null.</summary>
+        public List<UnassignedExecutionDto>? GetUnassignedExecutions(long accountId, long pairId, int days)
+        {
+            var def = FindPairDef(pairId);
+            if (def == null) return null;
+            return SpreadDB.Instance.GetUnassignedExecutions(accountId, PairSymbols(def), DateTime.Today.AddDays(-days))
+                .Select(UnassignedExecutionDto.From).ToList();
+        }
+
+        /// <summary>
+        /// Seçilen gerçekleşmeleri spread pozisyonuna bağlar (ör. reddedilen spot bacağı ladder'dan
+        /// tamamlandığında). DB'de pairid yazılır, pair pozisyonu ve ortalama spread güncellenir.
+        /// </summary>
+        public CommandResult AssignExecutionsToPair(AssignExecutionsCmd c, CommandUser user)
+        {
+            if (c.ExecutionIds is not { Length: > 0 }) return CommandResult.Fail("Gerçekleşme seçilmedi.");
+            if (!AccountManager.Instance.TryGetAccount(c.AccountId, out var account)) return CommandResult.Fail("Hesap bulunamadı.");
+            var def = FindPairDef(c.PairId);
+            if (def == null) return CommandResult.Fail("Pair bulunamadı.");
+
+            List<PairExecutionRow> rows;
+            try
+            {
+                rows = SpreadDB.Instance.AssignExecutionsToPair(c.AccountId, c.PairId, c.ExecutionIds.Distinct().ToArray(), PairSymbols(def));
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Instance.Log("ERROR", $"AssignExecutionsToPair: {ex.Message}");
+                return CommandResult.Fail("Gerçekleşmeler bağlanamadı: " + ex.Message);
+            }
+            if (rows.Count == 0)
+                return CommandResult.Fail("Seçilen gerçekleşmeler zaten bir pair'e bağlı ya da bu pair'in sembollerinden değil.");
+
+            var pos = account.Positions.ApplyAssignedExecutions(c.PairId, rows);
+            web.PairPositionUpdated(pos);
+            AppLogger.Instance.Log("INFO",
+                $"Gerceklesme pair'e baglandi: hesap {c.AccountId}, pair {c.PairId}, kullanici {user.UserName}, " +
+                $"[{string.Join(", ", rows.Select(r => $"#{r.Id} {r.Symbol} {r.Side} {r.Qty}@{r.Price}"))}] -> " +
+                $"vadeli {pos.Future_Quantity}, spot {pos.Spot_Quantity}, ort.spd {pos.AvgSpread}");
+            return CommandResult.Success(rows.Count);
         }
 
         /// <summary>Aracı kurum (back office) pozisyonlarını çekip yayınlar.</summary>
