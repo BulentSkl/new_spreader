@@ -1,3 +1,4 @@
+import { CAL, ExpiryFilter, matchesExpiry, toggleExpiry, useExpiryOptions } from '../components/ExpiryFilter'
 import { fmtNumber } from '../utils/format'
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
@@ -36,9 +37,6 @@ const QUOTES: { key: Quote; btn: string; label: string; side: 'Buy' | 'Sell'; ex
 /** Satır ızgarasında kutunun kolonu (1: etiket, sonra her kotasyon için düğme + kutu) */
 const boxCol = (i: number) => 3 + i * 2
 
-/** Vade düğmesi: ay kodu (eski client GetMonthCode) */
-const monthCode = (iso: string) => String(new Date(iso).getMonth() + 1).padStart(2, '0')
-const EXPIRY_SLOTS = 3
 /** Emir limiti tanımlı değilse (veya 0) gönderilen maks. vadeli alış / satış miktarı */
 const DEFAULT_MAX_FUT = 25
 
@@ -56,14 +54,9 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
   const persist = (p: Partial<TraderParams>) => api.updateParameters({ ...api.getParameters(), ...p })
 
   // Vade filtreleri: spot-vadeli pair'lerin en yakın 3 vadesi + takvim (CAL)
-  const expiryOptions = useMemo(() => {
-    const dates = [...new Set(rows.filter((r) => r.pairType !== 1 && r.futureExpireDate).map((r) => r.futureExpireDate!))]
-    dates.sort()
-    return dates.slice(0, EXPIRY_SLOTS)
-  }, [rows])
-  const hasCal = rows.some((r) => r.pairType === 1)
+  const { options: expiryOptions, hasCal } = useExpiryOptions(rows)
   const active = useMemo(
-    () => expiries ?? [...expiryOptions.slice(0, 1), ...(hasCal ? ['CAL'] : [])],
+    () => expiries ?? [...expiryOptions.slice(0, 1), ...(hasCal ? [CAL] : [])],
     [expiries, expiryOptions, hasCal],
   )
 
@@ -71,14 +64,13 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
     const q = search.trim().toUpperCase()
     return rows
       .filter((r) => {
-        const okExp = r.pairType === 1 ? active.includes('CAL') : active.includes(r.futureExpireDate ?? '')
-        return okExp && (!q || pairDisplayName(r).toUpperCase().includes(q))
+        return matchesExpiry(r, active) && (!q || pairDisplayName(r).toUpperCase().includes(q))
       })
       .sort((a, b) => pairDisplayName(a).localeCompare(pairDisplayName(b)) || (a.futureExpireDate ?? '').localeCompare(b.futureExpireDate ?? ''))
   }, [rows, search, active])
 
   const toggleExp = (e: string) => {
-    const next = active.includes(e) ? active.filter((x) => x !== e) : [...active, e]
+    const next = toggleExpiry(active, e)
     setExpiries(next)
     persist({ expiries: next })
   }
@@ -97,32 +89,7 @@ export function Trader({ api, params }: IDockviewPanelProps<TraderParams>) {
         <button className="sp-btn tr-tool" title="Aramayı temizle" disabled={!search} onClick={() => setSearchP('')}>
           ✕
         </button>
-        <div className="tr-exp">
-          {Array.from({ length: EXPIRY_SLOTS }, (_, i) => expiryOptions[i]).map((d, i) =>
-            d ? (
-              <button
-                key={d}
-                className={`sp-btn tr-tool ${active.includes(d) ? 'primary' : ''}`}
-                title={new Date(d).toLocaleDateString('tr-TR')}
-                onClick={() => toggleExp(d)}
-              >
-                {monthCode(d)}
-              </button>
-            ) : (
-              <button key={`empty-${i}`} className="sp-btn tr-tool" disabled>
-                –
-              </button>
-            ),
-          )}
-          <button
-            className={`sp-btn tr-tool ${active.includes('CAL') ? 'primary' : ''}`}
-            title="Takvim (vadeli ↔ vadeli) pair'leri"
-            disabled={!hasCal}
-            onClick={() => toggleExp('CAL')}
-          >
-            CAL
-          </button>
-        </div>
+        <ExpiryFilter options={expiryOptions} hasCal={hasCal} active={active} onToggle={toggleExp} />
         <div style={{ flex: 1 }} />
         <span className="panel-sub hide-narrow">{visible.length} pair</span>
       </div>

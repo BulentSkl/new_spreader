@@ -16,11 +16,15 @@ import { ColumnsMenu } from '../components/ColumnsMenu'
 import { pairDisplayName, useMarket } from '../stores/market'
 import type { PairRow, PairTick } from '../api/types'
 import { pairDragStart } from '../utils/pairDrag'
+import { CAL, ExpiryFilter, matchesExpiry, toggleExpiry, useExpiryOptions } from '../components/ExpiryFilter'
 
 /** Panel parametreleri — layout ile birlikte sunucuya kaydedilir. */
 interface MarketViewParams {
   mode?: 'LM' | 'MM'
+  /** Eski düzenlerden: pair tipi seçimi. Yalnızca expiries kayıtlı değilse varsayılanı belirler. */
   pairType?: number | 'all'
+  /** Seçili vade filtreleri (ISO tarih) + 'CAL' — Trader ile aynı */
+  expiries?: string[]
   filter?: string
   columnState?: ColumnState[]
 }
@@ -123,9 +127,6 @@ function columnsFor(mode: 'LM' | 'MM'): ColDef<Row>[] {
   ]
 }
 
-/** pairs.pairtype: 0 spot ↔ vadeli, 1 yakın ↔ uzak vadeli */
-const PAIR_TYPE_LABEL: Record<number, string> = { 0: 'Spot-Future', 1: 'Calendar' }
-
 export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams>) {
   const rows = useMarket((s) => s.rows)
   const loaded = useMarket((s) => s.loaded)
@@ -134,7 +135,7 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
   const subscribeTicks = useMarket((s) => s.subscribeTicks)
 
   const [mode, setMode] = useState<'LM' | 'MM'>(params.mode ?? 'LM')
-  const [pairType, setPairType] = useState<number | 'all'>(params.pairType ?? 'all')
+  const [expiries, setExpiries] = useState<string[] | undefined>(params.expiries)
   const [filter, setFilter] = useState(params.filter ?? '')
   const gridApi = useRef<GridApi<Row> | null>(null)
 
@@ -148,11 +149,19 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
     [api],
   )
 
-  const pairTypes = useMemo(() => [...new Set(rows.map((r) => r.pairType))].sort(), [rows])
-  const rowData = useMemo(
-    () => rows.filter((r) => pairType === 'all' || r.pairType === pairType).map(toRow),
-    [rows, pairType],
-  )
+  // Vade filtreleri: en yakın 3 vade + CAL. Kayıt yoksa hepsi açık (eski pair tipi seçimine göre).
+  const { options: expiryOptions, hasCal } = useExpiryOptions(rows)
+  const active = useMemo(() => {
+    if (expiries) return expiries
+    const legacy = params.pairType ?? 'all'
+    return [...(legacy === 1 ? [] : expiryOptions), ...(hasCal && legacy !== 0 ? [CAL] : [])]
+  }, [expiries, expiryOptions, hasCal, params.pairType])
+  const toggleExp = (e: string) => {
+    const next = toggleExpiry(active, e)
+    setExpiries(next)
+    persist({ expiries: next })
+  }
+  const rowData = useMemo(() => rows.filter((r) => matchesExpiry(r, active)).map(toRow), [rows, active])
   const columnDefs = useMemo(() => columnsFor(mode), [mode])
 
   // Canlı tick'ler: React render'ı olmadan doğrudan grid'e transaction
@@ -208,24 +217,7 @@ export function MarketView({ api, params }: IDockviewPanelProps<MarketViewParams
             persist({ filter: e.target.value })
           }}
         />
-        <select
-          className="sp-input hide-narrow"
-          style={{ width: 110 }}
-          value={String(pairType)}
-          onChange={(e) => {
-            const v = e.target.value === 'all' ? 'all' : Number(e.target.value)
-            setPairType(v)
-            persist({ pairType: v })
-          }}
-          title="Pair tipi"
-        >
-          <option value="all">Tümü</option>
-          {pairTypes.map((t) => (
-            <option key={t} value={t}>
-              {PAIR_TYPE_LABEL[t] ?? `Tip ${t}`}
-            </option>
-          ))}
-        </select>
+        <ExpiryFilter options={expiryOptions} hasCal={hasCal} active={active} onToggle={toggleExp} />
         <ColumnsMenu grid={() => gridApi.current} onChange={onColumnChanged} />
         <div className="seg" role="group" title="Spread hesaplama modu">
           {(['LM', 'MM'] as const).map((m) => (
