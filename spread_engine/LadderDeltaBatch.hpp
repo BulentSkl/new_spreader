@@ -48,6 +48,19 @@ public:
 
     bool is_subscribed() const { return subscribed_.load(std::memory_order_acquire); }
 
+    // Önce snapshot gönder, sonra delta akışını aç (gateway snapshot'sız delta'yı yok sayar)
+    void sendSnapshotAndSubscribe()
+    {
+        struct SnapshotPayload : IGatewaySerializable
+        {
+            explicit SnapshotPayload(std::vector<uint8_t> d) : data_(std::move(d)) {}
+            std::vector<uint8_t> serialize() const override { return data_; }
+            std::vector<uint8_t> data_;
+        };
+        DSGateway::instance().send_object(std::make_shared<SnapshotPayload>(serializeSnapshot()));
+        subscribe();
+    }
+
     // Market data thread'inden çağrılır — lock-free
     inline void markBidDirty(int idx)
     {

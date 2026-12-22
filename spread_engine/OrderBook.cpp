@@ -138,6 +138,13 @@ void OrderBook::InitializeLadder()
     ladder_batch_ = std::make_shared<LadderDeltaBatch>(OrderBookID, Sym, &ladder_,
         [this]() { return static_cast<int64_t>(ToInt(GetVWAP())); });
     ladder_batch_->resize(ladder_.size());
+
+    // Ladder kurulmadan önce gelmiş bir abonelik varsa şimdi uygula
+    if (TakeLadderSubscribePending())
+    {
+        ladder_batch_->sendSnapshotAndSubscribe();
+        app_logger->info("LadderSubscribe: bekleyen abonelik uygulandı: {} ({})", Sym, OrderBookID);
+    }
 }
 
 void OrderBook::AddTickSizeEntry(IMTickSizeTableEntry entry)

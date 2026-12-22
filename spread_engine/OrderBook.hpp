@@ -138,10 +138,14 @@ public:
 
     // Ladder delta streaming
     std::shared_ptr<LadderDeltaBatch> GetLadderBatch() const { return ladder_batch_; }
+    // Ladder henüz kurulmamışken (ilk emir mesajı gelmeden) gelen abonelik: kurulunca uygulanır
+    void SetLadderSubscribePending(bool v) { ladder_sub_pending_.store(v, std::memory_order_release); }
+    bool TakeLadderSubscribePending() { return ladder_sub_pending_.exchange(false, std::memory_order_acq_rel); }
 
 private:
     Ladder ladder_;
     std::shared_ptr<LadderDeltaBatch> ladder_batch_;
+    std::atomic<bool> ladder_sub_pending_{false};
     std::unordered_map<uint64_t, BookOrder> buyOrders;
     std::unordered_map<uint64_t, BookOrder> sellOrders;
 

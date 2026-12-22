@@ -869,6 +869,16 @@ void handle_gateway_msg(const std::vector<uint8_t> &data)
         auto books = (book_id == 0)
                          ? OrderBookStore::GetInstance().GetAllBooks()
                          : std::vector<std::shared_ptr<OrderBook>>{OrderBookStore::GetInstance().GetBookByID(book_id)};
+        // Engine açılışta glimpse defterleri yüklemeden gelen abonelik: defter eklenince uygulanır
+        if (book_id != 0 && !books[0])
+        {
+            if (OrderBookStore::GetInstance().DeferLadderSubscribe(static_cast<uint32_t>(book_id)))
+            {
+                app_logger->info("LadderSubscribe: book_id={} defteri henüz yok, abonelik bekletiliyor", book_id);
+                break;
+            }
+            books[0] = OrderBookStore::GetInstance().GetBookByID(book_id); // bu arada eklendi
+        }
 
         for (auto &book : books)
         {
@@ -876,12 +886,19 @@ void handle_gateway_msg(const std::vector<uint8_t> &data)
                 continue;
             auto batch = book->GetLadderBatch();
             if (!batch)
-                continue;
-
-            // Önce snapshot gönder, sonra delta akışını aç
-            auto snap_payload = std::make_shared<RawPayload>(batch->serializeSnapshot());
-            DSGateway::instance().send_object(snap_payload);
-            batch->subscribe();
+            {
+                // Ladder ilk emir mesajında kurulur; o ana kadar aboneliği beklet.
+                // Bayrağı koyduktan sonra yeniden bak: bu arada kurulduysa bayrağı kim alırsa o uygular.
+                book->SetLadderSubscribePending(true);
+                batch = book->GetLadderBatch();
+                if (!batch || !book->TakeLadderSubscribePending())
+                {
+                    if (book_id != 0)
+                        app_logger->info("LadderSubscribe: {} ladder henüz kurulmadı, abonelik bekletiliyor", book->Sym);
+                    continue;
+                }
+            }
+            batch->sendSnapshotAndSubscribe();
         }
         app_logger->info("LadderSubscribe: book_id={}", book_id);
         break;
@@ -894,6 +911,7 @@ void handle_gateway_msg(const std::vector<uint8_t> &data)
             break;
 
         long book_id = req->orderbook_id();
+        OrderBookStore::GetInstance().CancelDeferredLadderSubscribe(static_cast<uint32_t>(book_id));
         auto books = (book_id == 0)
                          ? OrderBookStore::GetInstance().GetAllBooks()
                          : std::vector<std::shared_ptr<OrderBook>>{OrderBookStore::GetInstance().GetBookByID(book_id)};
@@ -902,6 +920,7 @@ void handle_gateway_msg(const std::vector<uint8_t> &data)
         {
             if (!book)
                 continue;
+            book->SetLadderSubscribePending(false);
             auto batch = book->GetLadderBatch();
             if (batch)
                 batch->unsubscribe();
@@ -961,8 +980,10 @@ int main(int argc, char *argv[])
     gateway.on_disconnect([]()
                           {
         // Client kopunca tüm ladder aboneliklerini sıfırla
+        OrderBookStore::GetInstance().CancelDeferredLadderSubscribe(0);
         for (auto &book : OrderBookStore::GetInstance().GetAllBooks())
         {
+            book->SetLadderSubscribePending(false);
             auto batch = book->GetLadderBatch();
             if (batch) batch->unsubscribe();
         }

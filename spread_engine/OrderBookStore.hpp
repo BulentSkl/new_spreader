@@ -1,6 +1,7 @@
 #pragma once
 
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,9 @@ private:
 
     // Tüm semboller listesi
     std::vector<std::shared_ptr<OrderBook>> all_books;
+
+    // Defteri henüz oluşmamış (glimpse yüklenmeden gelen) ladder abonelikleri: defter eklenince uygulanır
+    std::unordered_set<uint32_t> deferred_ladder_subs_;
 
     // Thread safety için
     mutable std::mutex symbols_mutex;
@@ -51,6 +55,11 @@ public:
     std::shared_ptr<OrderBook> GetBookByID(uint32_t orderBookID) const;
     std::shared_ptr<OrderBook> GetBookBySymbol(const std::string &symbol) const;
     std::vector<std::shared_ptr<OrderBook>> GetAllBooks() const;
+
+    // Defter yoksa aboneliği bekletir ve true döner; defter varsa false (çağıran hemen uygulamalı)
+    bool DeferLadderSubscribe(uint32_t orderBookID);
+    // Bekleyen aboneliği siler (0: hepsini)
+    void CancelDeferredLadderSubscribe(uint32_t orderBookID);
 
     bool HasSymbol(uint32_t orderBookID) const;
     bool HasSymbol(const std::string &symbol) const;
@@ -95,8 +104,29 @@ inline bool OrderBookStore::AddBook(const IMOrderBookDir &orderBookDir)
     orderbooks_by_symbol[symbolName] = obook;
     all_books.push_back(obook);
     g_trackingOrderBooks.add(orderBookDir.OrderBookID);
+    // Defter oluşmadan gelmiş abonelik: ladder kurulunca (OrderBook::InitializeLadder) uygulanır
+    if (deferred_ladder_subs_.erase(orderBookDir.OrderBookID))
+        obook->SetLadderSubscribePending(true);
     // std::cout << "Added OrderBook: " << symbolName << " with ID: " << orderBookDir.OrderBookID << std::endl;
     return true;
+}
+
+inline bool OrderBookStore::DeferLadderSubscribe(uint32_t orderBookID)
+{
+    std::lock_guard<std::mutex> lock(symbols_mutex);
+    if (FindSymbolByID_Unsafe(orderBookID))
+        return false;
+    deferred_ladder_subs_.insert(orderBookID);
+    return true;
+}
+
+inline void OrderBookStore::CancelDeferredLadderSubscribe(uint32_t orderBookID)
+{
+    std::lock_guard<std::mutex> lock(symbols_mutex);
+    if (orderBookID == 0)
+        deferred_ladder_subs_.clear();
+    else
+        deferred_ladder_subs_.erase(orderBookID);
 }
 
 inline std::shared_ptr<OrderBook> OrderBookStore::GetBookByID(uint32_t orderBookID) const
