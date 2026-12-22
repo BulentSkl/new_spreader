@@ -480,6 +480,11 @@
 .oc-btn-px { font-size: 16px; }
 .oneclick.unlocked .oc-btns { outline: 2px solid var(--sp-warn); outline-offset: 2px; border-radius: var(--sp-radius); }
 .oc-list-head { display: flex; align-items: center; }
+.oc-trigger { display: flex; align-items: flex-end; gap: 8px; padding: 6px 8px; border: 1px dashed var(--sp-border); border-radius: var(--sp-radius); }
+.oc-trigger label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--sp-text-dim); width: 90px; }
+.oc-trigger .num-spin { height: 26px; }
+.oc-trigger-label { align-self: center; font-weight: var(--w-orta); white-space: nowrap; }
+.oc-arm { margin-left: auto; height: 26px; }
 .oc-list { flex: 1; min-height: 60px; overflow: auto; border: 1px solid var(--sp-border); border-radius: var(--sp-radius); }
 .oc-list .placeholder { height: auto; padding: 12px; }
 .oc-actions { display: flex; gap: 4px; justify-content: flex-end; }

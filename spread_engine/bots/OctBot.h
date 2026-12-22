@@ -18,6 +18,7 @@
 #include "bots/parameters/oct_parameter.hpp"
 
 class OrderBook;
+class IndexCalculator;
 
 // One-click bracket botu (OCT): tek VİOP kontratında giriş + TP/SL. Bir tıklama = bir bot.
 // Strateji OctCore'da (borsadan bağımsız); bu sınıf onu kitaba, OUCH'a ve gateway'e bağlar.
@@ -30,6 +31,9 @@ class OrderBook;
 // - Pozisyon kapanınca "done", hiç açılmadan biterse "canceled"; ikisinde de BotStore'dan çıkar.
 // - Engine restart'ı: borsadaki emirler takip edilemediği için bot "halted" geri kurulur (pozisyon
 //   rapordan/gerçekleşmelerden gösterilir), işlem yapmaz; kullanıcı pozisyonu elle yönetir, "cancel" ile kapatır.
+// - Endeks tetiği (trigger_index doluysa): bot önce "armed" bekler, giriş göndermez. Sentetik endeks
+//   trigger_window_ms içinde vadelinin trigger_ticks kademesi kadar hareket edince (yukarı: endeks bid,
+//   aşağı: endeks ask) o yönde giriş açılır ve normal bracket akışı başlar. Tek seferlik.
 // - dry_run: emir gönderilmez; emirler kitap fiyatı karşıya geçince kendi fiyatından dolmuş sayılır.
 //
 // Thread'ler: kitap bildirimleri (try_lock), OUCH yanıtları, ana döngü Tick'i (1 ms), gateway komutları.
@@ -104,6 +108,9 @@ private:
     };
 
     oct::Actions MakeActionsLocked();
+    std::string StartCoreLocked();
+    void EvalTriggerLocked(Clock::time_point now);
+    double FutTickPointsLocked() const;
     bool SendLocked(oct::Role r, bool buy, int64_t qty, uint32_t px);
     bool ReplaceLocked(oct::Role r, uint32_t px, int64_t total_qty);
     bool CancelLocked(oct::Role r);
@@ -133,6 +140,20 @@ private:
     bool subscribed_ = false;
     bool continuous_ = false;
     std::unique_ptr<oct::Core> core_;
+
+    // Endeks tetiği
+    std::shared_ptr<IndexCalculator> index_;
+    bool index_subscribed_ = false;
+    bool armed_ = false;          // tetik bekliyor (core yok)
+    bool triggered_ = false;      // tetikten açıldı
+    bool restored_armed_ = false; // restart'ta "armed" idi: iptal edilir
+    oct::IndexTrigger trigger_;
+    double trig_threshold_ = 0;   // puan
+    double idx_bid_ = 0, idx_ask_ = 0;
+    bool idx_valid_ = false;
+    double fired_move_ = 0, fired_idx_ = 0;
+    double max_up_ = 0, max_down_ = 0; // kurulumdan beri görülen en büyük pencere hareketi (puan)
+    int64_t fired_at_ms_ = 0;
 
     // Canlı emirler (rol → emir); token değişse de (Replace) nesne aynı kalır
     std::shared_ptr<exch_order> orders_[2];
