@@ -456,3 +456,35 @@
 .sp-table td { padding: 4px 8px; border-bottom: 1px solid var(--sp-border); white-space: nowrap; }
 .sp-table th.num, .sp-table td.num { text-align: right; }
 .sp-table tbody tr:hover { background: var(--sp-surface-3); }
+
+/* ---------- One-Click (OCT) ---------- */
+.oc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.oc-inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.oc-inputs label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--sp-text-dim); }
+.oc-inputs .num-spin { height: 28px; }
+.oc-top { display: grid; grid-template-columns: minmax(170px, 38%) 1fr; gap: 8px; height: 126px; }
+.oc-btns { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; }
+.tick-chart { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--sp-border); border-radius: var(--sp-radius); background: var(--dl); }
+.tick-chart canvas { position: absolute; inset: 0; display: block; }
+.oc-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 0; border: 0; border-radius: var(--sp-radius); cursor: pointer; font-weight: var(--w-orta);
+}
+.oc-btn.buy { background: var(--sp-buy); color: var(--sp-on-buy); }
+.oc-btn.sell { background: var(--sp-sell); color: var(--sp-on-sell); }
+.oc-btn:hover:not(:disabled) { filter: brightness(1.12); }
+.oc-btn:active:not(:disabled) { filter: brightness(.9); }
+.oc-btn:disabled { opacity: .35; cursor: not-allowed; }
+.oc-btn-label { font-size: 12px; }
+.oc-btn-label { white-space: nowrap; }
+.oc-btn-px { font-size: 16px; }
+.oneclick.unlocked .oc-btns { outline: 2px solid var(--sp-warn); outline-offset: 2px; border-radius: var(--sp-radius); }
+.oc-list-head { display: flex; align-items: center; }
+.oc-list { flex: 1; min-height: 60px; overflow: auto; border: 1px solid var(--sp-border); border-radius: var(--sp-radius); }
+.oc-list .placeholder { height: auto; padding: 12px; }
+.oc-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.oc-mode { font-weight: var(--w-orta); background: var(--wnbg); color: var(--wn); border-color: var(--wnbd); }
+.oc-mode.live { background: var(--sp-down-soft); color: var(--sp-down); border-color: var(--sp-down); }
+.oneclick.live.unlocked .oc-btns { outline-color: var(--sp-down); }
+.oc-filter { height: 22px; margin-right: 8px; font-size: 11px; }
+.oc-total td { position: sticky; bottom: 0; background: var(--dl); font-weight: var(--w-orta); border-top: 1px solid var(--sp-border); border-bottom: 0; }

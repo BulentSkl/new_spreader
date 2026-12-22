@@ -1251,6 +1251,7 @@ int main(int argc, char *argv[])
     RestoreManager::GetInstance().Load(price_limit_date);
     // Endeks arbitraj botları: pozisyonlarıyla, durdurulmuş halde (kullanıcı onayı bekler)
     IndexArbBot::RestoreAll();
+    OctBot::RestoreAll();
 
     AccountManager::GetInstance().StartAllAccounts();
 

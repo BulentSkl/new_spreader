@@ -5,6 +5,7 @@
 #include "RVTBot.h"
 #include "FRABot.h"
 #include "IndexArbBot.h"
+#include "OctBot.h"
 
 // RVT/FRA botları şimdilik kapalı (az kullanılıyor; bot altyapısında öncelik IDX botunda).
 // Yeniden açmak için true yapın.
@@ -46,6 +47,25 @@ inline std::shared_ptr<BaseBot> BotFactory::CreateBot(const spreadgw::Job *job)
     bot->RestoreState(job->Report() ? job->Report()->str() : "{}");
     const auto st = job->Status() ? job->Status()->str() : "";
     bot->SetStartRunning(st == BotStatusRequest::Start || st == BotStatusRequest::Resume);
+    return bot;
+  }
+  if (job_type == OctBot::kTypeName)
+  {
+    // Bir tıklama = bir bot; yalnızca "start" ile oluşturulur. Bitmiş (BotStore'dan çıkmış) bir bota
+    // gelen geç "cancel"/"realign" yeni bot açıp emir göndermesin.
+    const auto st = job->Status() ? job->Status()->str() : "";
+    if (st != BotStatusRequest::Start)
+    {
+      app_logger->warn("OCT job {}: bot yok (bitmiş olabilir), '{}' yok sayıldı", job->JobID(), st);
+      return nullptr;
+    }
+    auto bot = std::make_shared<OctBot>();
+    bot->Create(job->JobID(),
+                job->AccountID(),
+                job->Name() ? job->Name()->str() : "",
+                job->Owner() ? job->Owner()->str() : "",
+                job->Parameters() ? job->Parameters()->str() : "{}",
+                "{}");
     return bot;
   }
   if (!kLegacyBotsEnabled && (job_type == "RVT" || job_type == "FRA"))

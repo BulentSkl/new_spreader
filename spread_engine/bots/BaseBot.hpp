@@ -12,7 +12,8 @@ enum class BotType
     RVT = 1,
     FRA = 2,
     STB = 3,
-    IDX = 4 // endeks arbitrajı (IndexArbBot)
+    IDX = 4, // endeks arbitrajı (IndexArbBot)
+    OCT = 5  // one-click bracket (OctBot)
 };
 struct BotStatusRequest {
     static constexpr const char* Cancel = "cancel";

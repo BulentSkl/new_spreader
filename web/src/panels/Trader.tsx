@@ -1,6 +1,6 @@
 import { CAL, ExpiryFilter, matchesExpiry, toggleExpiry, useExpiryOptions } from '../components/ExpiryFilter'
 import { fmtNumber } from '../utils/format'
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import { pairDisplayName, useMarket, usePairTick } from '../stores/market'
 import { useAccounts } from '../stores/account'
@@ -9,6 +9,7 @@ import { commands } from '../api/commands'
 import { confirmDialog, FormDialog } from '../components/Dialogs'
 import { PromptDialog } from '../components/PromptDialog'
 import { Icon } from '../components/Icon'
+import { NumSpin } from '../components/NumSpin'
 import { notify } from '../stores/notify'
 import { useSession } from '../stores/session'
 import type { PairRow } from '../api/types'
@@ -262,76 +263,6 @@ const TraderRow = memo(function TraderRow({ row }: { row: PairRow }) {
     </div>
   )
 })
-
-/**
- * Ok tuşlu tam sayı kutusu (eski client SpinEdit): ↑/↓ ±1, Shift ile ±10;
- * binlik ayırıcıyla gösterilir.
- */
-function NumSpin({
-  value,
-  onChange,
-  min,
-  className = '',
-  style,
-  title,
-  autoFocus,
-}: {
-  value: number | null
-  onChange: (v: number | null) => void
-  min?: number
-  className?: string
-  style?: React.CSSProperties
-  title?: string
-  autoFocus?: boolean
-}) {
-  const fmt = (v: number | null) => (v == null ? '' : fmtNumber(v, 0))
-  const [text, setText] = useState(() => fmt(value))
-  const ref = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (autoFocus) ref.current?.select()
-  }, [autoFocus])
-
-  const parse = (s: string) => {
-    const raw = s.replace(/[^\d-]/g, '')
-    if (raw === '' || raw === '-') return null
-    const n = Number(raw)
-    return Number.isFinite(n) ? n : null
-  }
-  const set = (n: number | null) => {
-    if (n != null && min != null && n < min) n = min
-    setText(fmt(n))
-    onChange(n)
-  }
-  const step = (d: number) => set((parse(text) ?? 0) + d)
-
-  return (
-    <span className={`num-spin ${className}`} style={style} title={title}>
-      <input
-        ref={ref}
-        className="num"
-        inputMode="numeric"
-        autoFocus={autoFocus}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value)
-          onChange(parse(e.target.value))
-        }}
-        onBlur={() => setText(fmt(parse(text)))}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-            e.preventDefault()
-            step((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1))
-          }
-        }}
-      />
-      <span className="num-spin-arrows">
-        <button type="button" tabIndex={-1} onClick={() => step(1)} aria-label="Artır">▲</button>
-        <button type="button" tabIndex={-1} onClick={() => step(-1)} aria-label="Azalt">▼</button>
-      </span>
-    </span>
-  )
-}
 
 function OrderPropsDialog({ row, value, onClose }: { row: PairRow; value: OrderProps | undefined; onClose: () => void }) {
   const save = useSettings((s) => s.setOrderProps)

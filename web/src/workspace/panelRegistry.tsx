@@ -11,6 +11,7 @@ import { SettleDates } from '../panels/SettleDates'
 import { IndiceStocks } from '../panels/IndiceStocks'
 import { IndexArb } from '../panels/IndexArb'
 import { Ladder } from '../panels/Ladder'
+import { OneClick } from '../panels/OneClick'
 import { SpreadChart } from '../panels/SpreadChart'
 
 export interface PanelDef {
@@ -40,6 +41,7 @@ export const PANELS: PanelDef[] = [
   { id: 'Ladder', title: 'Ladder', category: 'Piyasa', component: Ladder, multi: true, minimumWidth: 300, minimumHeight: 200 },
 
   { id: 'SpreadTrader', title: 'Trader', category: 'İşlem', component: Trader, multi: true, minimumWidth: 420 },
+  { id: 'OneClick', title: 'One-Click', category: 'İşlem', component: OneClick, multi: true, minimumWidth: 340, minimumHeight: 220 },
   { id: 'OMS', title: 'OMS / Tickets', category: 'İşlem', component: OMS, multi: true, minimumWidth: 360 },
   { id: 'StopOrders', title: 'Stop Orders', category: 'İşlem', multi: false, ...ph(4) },
   { id: 'RepExecutions', title: 'Execution Report', category: 'İşlem', multi: false, ...ph(5) },
