@@ -21,6 +21,9 @@
 //      kaçarsa çıkış emri karşı fiyatı izler (chase).
 //   4) Kullanıcı kapatması: pozisyon yoksa giriş iptal; varsa giriş iptal + çıkış karşı fiyata (stop gibi).
 //      Bekleyen giriş piyasaya yeniden hizalanabilir (Limit: kendi tarafın en iyisi, Market: karşı fiyat).
+//   4b) Otomatik iptal (cancel_ticks > 0): giriş emri bekliyorken referans fiyat (Limit: kendi tarafın
+//      en iyisi, Market: karşı fiyat) giriş fiyatından cancel_ticks kademe aleyhe (alışta yukarı,
+//      satışta aşağı) uzaklaşırsa kalan giriş iptal edilir; dolan kısım varsa TP/SL ile devam eder.
 //   5) Pozisyon sıfır, giriş bitmiş ve açık emir yoksa biter.
 namespace oct
 {
@@ -65,6 +68,7 @@ struct Params
     int64_t qty = 0;
     int tp_ticks = 0;
     int sl_ticks = 0;
+    int cancel_ticks = 0; // >0: bekleyen giriş, fiyat giriş fiyatından bu kadar kademe uzaklaşınca iptal
 };
 
 /// Borsaya giden işlemler. Hepsi asenkron; sonuç On* çağrılarıyla gelir. Çekirdek bunları kendi
@@ -162,6 +166,11 @@ public:
         o.filled += q;
         o.leaves = std::max<int64_t>(0, o.leaves - q);
         o.pend_new = false;
+        // Rol bazında ortalama gerçekleşme fiyatı (ekranda giriş / çıkış)
+        double &ravg = r == Role::Entry ? entry_avg_ : exit_avg_;
+        int64_t &rq = r == Role::Entry ? entry_fill_qty_ : exit_fill_qty_;
+        ravg = (ravg * static_cast<double>(rq) + price * static_cast<double>(q)) / static_cast<double>(rq + q);
+        rq += q;
         const int64_t sq = o.buy ? q : -q;
         ApplyFill(sq, price);
         if (r == Role::Entry)
@@ -278,6 +287,8 @@ public:
     int64_t Position() const { return pos_; }
     double AvgPrice() const { return avg_; }
     double Realized() const { return realized_; } // fiyat × adet (kontrat büyüklüğü uygulanmamış)
+    double EntryAvg() const { return entry_avg_; } // 0: giriş gerçekleşmesi yok
+    double ExitAvg() const { return exit_avg_; }   // 0: çıkış gerçekleşmesi yok
     uint32_t TpPrice() const { return tp_px_; }
     uint32_t SlPrice() const { return sl_px_; }
     const OrderState &Entry() const { return entry_; }
@@ -387,6 +398,27 @@ private:
                 entry_.pend_cancel = false;
         }
 
+        // Otomatik iptal: fiyat girişten cancel_ticks kademe aleyhe uzaklaştı
+        if (p_.cancel_ticks > 0 && entry_.live && !entry_.Busy() && entry_.leaves > 0 && phase_ != Phase::Stopping &&
+            phase_ != Phase::Closing)
+        {
+            const uint32_t ref = p_.market ? (p_.buy ? ask_ : bid_) : (p_.buy ? bid_ : ask_);
+            const uint32_t lim = a_.shift_ticks(entry_.px, p_.buy ? p_.cancel_ticks : -p_.cancel_ticks);
+            if (ref != 0 && lim != 0 && (p_.buy ? ref >= lim : ref <= lim))
+            {
+                entry_.pend_cancel = true;
+                if (!a_.cancel(Role::Entry))
+                    entry_.pend_cancel = false;
+                else
+                {
+                    if (pos_ == 0)
+                        reason_ = "Giriş iptal: fiyat " + std::to_string(p_.cancel_ticks) + " kademe uzaklaştı";
+                    Log("giriş otomatik iptal (fiyat " + std::to_string(ref) + ", giriş " + std::to_string(entry_.px) + ", sınır " +
+                        std::to_string(lim) + ")");
+                }
+            }
+        }
+
         // Çıkış emri
         if (exit_.Busy())
             return;
@@ -461,6 +493,8 @@ private:
     int64_t pos_ = 0;
     double avg_ = 0;
     double realized_ = 0;
+    double entry_avg_ = 0, exit_avg_ = 0;
+    int64_t entry_fill_qty_ = 0, exit_fill_qty_ = 0;
     uint32_t tp_px_ = 0, sl_px_ = 0;
     uint32_t bid_ = 0, ask_ = 0;
     bool continuous_ = false;

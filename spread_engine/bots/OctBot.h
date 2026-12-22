@@ -144,6 +144,10 @@ private:
     // halted geri kurulumda gösterilen pozisyon
     int64_t restored_pos_ = 0;
     double restored_avg_ = 0;
+    // Geri kurulumda önceki rapordan (TL / gerçek fiyat): K/Z ve giriş/çıkış ortalamaları kaybolmasın
+    double restored_realized_ = 0;
+    double restored_entry_avg_ = 0;
+    double restored_exit_avg_ = 0;
 
     uint32_t order_seq_ = 0;
     uint32_t last_bid_ = 0, last_ask_ = 0;

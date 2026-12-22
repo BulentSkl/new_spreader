@@ -70,6 +70,17 @@ size_t OctBot::RestoreAll()
             bot->status_ = BotStatus::Paused;
             bot->reason_ = "Engine yeniden başlatıldı; bot emirleri artık takip etmiyor. Pozisyonu ve bekleyen emirleri elle yönetin, "
                            "sonra botu kapatın.";
+            try
+            {
+                auto r = nlohmann::json::parse(row.report.empty() ? "{}" : row.report);
+                auto num = [&](const char *k) { return r.contains(k) && r[k].is_number() ? r[k].get<double>() : 0.0; };
+                bot->restored_realized_ = num("realized_pnl");
+                bot->restored_entry_avg_ = num("entry_avg");
+                bot->restored_exit_avg_ = num("exit_avg");
+            }
+            catch (const std::exception &)
+            {
+            }
             if (bot->params_valid_ && bot->params_.dry_run)
             {
                 try
@@ -167,6 +178,7 @@ void OctBot::Start()
             p.qty = params_.qty;
             p.tp_ticks = params_.tp_ticks;
             p.sl_ticks = params_.sl_ticks;
+            p.cancel_ticks = params_.cancel_ticks;
             core_ = std::make_unique<oct::Core>(p, MakeActionsLocked());
             const auto err = core_->Start(last_bid_, last_ask_, continuous_);
             if (!err.empty())
@@ -221,7 +233,9 @@ void OctBot::Update(const std::string &status, const std::string &)
         {
             if (halted_ || !core_)
             {
-                status_ = BotStatus::Canceled;
+                // İşlem görmüş bot "done" kapanır: K/Z listede ve toplamda kalsın (canceled listelenmez)
+                const bool traded = restored_pos_ != 0 || restored_realized_ != 0 || restored_entry_avg_ != 0;
+                status_ = traded ? BotStatus::Done : BotStatus::Canceled;
                 reason_ = "Kullanıcı kapattı (engine restart sonrası; emirler elle yönetilmeli)";
                 DetachLocked();
                 finished_published_ = true;
@@ -649,6 +663,8 @@ nlohmann::json OctBot::ReportLocked() const
         r["exit"] = order(core_->Exit());
         r["exit_failures"] = core_->ExitFailures();
         r["realized_pnl"] = mult > 0 ? core_->Realized() / mult * cs : 0;
+        r["entry_avg"] = core_->EntryAvg() > 0 && mult > 0 ? nlohmann::json(core_->EntryAvg() / mult) : nlohmann::json(nullptr);
+        r["exit_avg"] = core_->ExitAvg() > 0 && mult > 0 ? nlohmann::json(core_->ExitAvg() / mult) : nlohmann::json(nullptr);
     }
     else
     {
@@ -657,7 +673,9 @@ nlohmann::json OctBot::ReportLocked() const
         r["sl"] = nullptr;
         r["entry"] = nullptr;
         r["exit"] = nullptr;
-        r["realized_pnl"] = 0;
+        r["realized_pnl"] = restored_realized_;
+        r["entry_avg"] = restored_entry_avg_ > 0 ? nlohmann::json(restored_entry_avg_) : nlohmann::json(nullptr);
+        r["exit_avg"] = restored_exit_avg_ > 0 ? nlohmann::json(restored_exit_avg_) : nlohmann::json(nullptr);
     }
     r["pos"] = pos;
     r["avg"] = pos != 0 ? nlohmann::json(avg) : nlohmann::json(nullptr);

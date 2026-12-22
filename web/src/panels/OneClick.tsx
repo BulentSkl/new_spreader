@@ -31,6 +31,8 @@ interface OneClickParams {
   qty?: number
   tp?: number
   sl?: number
+  /** Bekleyen giriş, fiyat bu kadar kademe uzaklaşınca iptal (0: kapalı) */
+  cancelTicks?: number
   /** Liste: yalnızca bu kontrat (varsayılan) ya da tüm kontratlar */
   allSymbols?: boolean
   /** Gönderim modu: true = canlı (borsaya gider), aksi halde dry-run (engine simüle eder) */
@@ -68,6 +70,9 @@ interface OctReport {
   unrealized_pnl?: number | null
   pos?: number
   avg?: number | null
+  /** Giriş / çıkış gerçekleşmelerinin ortalama fiyatı */
+  entry_avg?: number | null
+  exit_avg?: number | null
   updated?: number
 }
 
@@ -78,6 +83,7 @@ interface OctParams {
   qty: number
   tp_ticks: number
   sl_ticks: number
+  cancel_ticks?: number
   dry_run: boolean
 }
 
@@ -116,6 +122,7 @@ function bindToasts() {
     lastPhase.set(j.jobID, phase)
     const name = p ? `${p.symbol} ${p.side === 'B' ? 'AL' : 'SAT'} ${p.qty}` : `#${j.jobID}`
     if (phase === 'stopping') notify('warning', `SL tetiklendi: ${name}`, r?.reason)
+    else if (j.status === 'canceled' && r?.reason?.startsWith('Giriş iptal:')) notify('info', `Giriş iptal edildi: ${name}`, r.reason)
     else if (j.status === 'canceled' && r?.reason && !/^Kullanıcı/.test(r.reason)) notify('error', `Tıklama açılamadı: ${name}`, r.reason)
     else if (phase === 'done' && prev && prev !== 'done') {
       const pnl = r?.realized_pnl ?? 0
@@ -141,6 +148,7 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
   const [qty, setQty] = useState<number | null>(params.qty ?? 1)
   const [tp, setTp] = useState<number | null>(params.tp ?? 5)
   const [sl, setSl] = useState<number | null>(params.sl ?? 5)
+  const [cancelTicks, setCancelTicks] = useState<number | null>(params.cancelTicks ?? 0)
   const [allSymbols, setAllSymbols] = useState(!!params.allSymbols)
   const [live, setLive] = useState(!!params.live)
   const [modeFilter, setModeFilter] = useState<ModeFilter>(params.modeFilter ?? 'all')
@@ -177,7 +185,7 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
       notify('error', 'Fiyat yok', `${sym.code} için ${entry === 'limit' ? 'kendi tarafında' : 'karşı tarafta'} fiyat yok`)
       return
     }
-    const p: OctParams = { symbol: sym.code, side, entry, qty: qty!, tp_ticks: tp!, sl_ticks: sl!, dry_run: !live }
+    const p: OctParams = { symbol: sym.code, side, entry, qty: qty!, tp_ticks: tp!, sl_ticks: sl!, cancel_ticks: cancelTicks ?? 0, dry_run: !live }
     setSending(true)
     try {
       await commands.updateJob({
@@ -193,7 +201,7 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
     }
   }
 
-  const rows = useMemo(() => {
+  const todayRows = useMemo(() => {
     const today = startOfToday()
     return [...(bots?.values() ?? [])]
       .filter((j) => j.jobType === JOB_TYPE)
@@ -207,8 +215,9 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
         return !finished || (r?.updated ?? 0) >= today
       })
       .sort((a, b) => b.job.jobID - a.job.jobID)
-      .slice(0, 100)
   }, [bots, allSymbols, code, modeFilter])
+  // Liste en yeni 100 satırı gösterir; günlük toplam hepsinden
+  const rows = useMemo(() => todayRows.slice(0, 100), [todayRows])
 
   // Grafikte bu kontrattaki aktif tıklamaların ort./TP/SL çizgileri
   const levels = useMemo(() => {
@@ -229,13 +238,13 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
     let realized = 0
     let unrealized = 0
     let open = 0
-    for (const { r } of rows) {
+    for (const { r } of todayRows) {
       realized += r?.realized_pnl ?? 0
       unrealized += r?.unrealized_pnl ?? 0
       open += r?.pos ?? 0
     }
-    return { realized, unrealized, total: realized + unrealized, open }
-  }, [rows])
+    return { realized, unrealized, total: realized + unrealized, open, count: todayRows.length }
+  }, [todayRows])
 
   const toggleMode = () => {
     const next = !live
@@ -316,6 +325,16 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
             <span>SL kademe</span>
             <NumSpin className="sp-input" value={sl} min={1} max={500} onChange={(v) => (setSl(v), persist({ sl: v ?? undefined }))} />
           </label>
+          <label title="Bekleyen giriş emri, fiyat giriş fiyatından bu kadar kademe aleyhe uzaklaşınca iptal edilir (alışta yukarı, satışta aşağı). 0: kapalı">
+            <span>İptal kademe</span>
+            <NumSpin
+              className="sp-input"
+              value={cancelTicks}
+              min={0}
+              max={500}
+              onChange={(v) => (setCancelTicks(v), persist({ cancelTicks: v ?? 0 }))}
+            />
+          </label>
         </div>
 
         {!sym ? (
@@ -366,7 +385,8 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
                   <th className="num">Miktar</th>
                   <th>Durum</th>
                   <th className="num">Poz.</th>
-                  <th className="num">Ort.</th>
+                  <th className="num" title="Giriş gerçekleşmelerinin ortalaması">Giriş</th>
+                  <th className="num" title="Çıkış gerçekleşmelerinin ortalaması">Çıkış</th>
                   <th className="num">TP</th>
                   <th className="num">SL</th>
                   <th className="num">K/Z</th>
@@ -393,7 +413,8 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
                         {r?.dry_run ? <span className="muted"> · dry</span> : null}
                       </td>
                       <td className="num">{r?.pos ? fmtNumber(r.pos, 0) : ''}</td>
-                      <td className="num">{fmtPx(r?.avg)}</td>
+                      <td className="num">{fmtPx(r?.entry_avg ?? r?.avg)}</td>
+                      <td className="num">{fmtPx(r?.exit_avg)}</td>
                       <td className="num">{fmtPx(r?.tp)}</td>
                       <td className="num">{fmtPx(r?.sl)}</td>
                       <td className={`num ${pnl > 0 ? 'up' : pnl < 0 ? 'down' : ''}`}>{r?.pos || r?.realized_pnl ? fmtNumber(pnl, 0) : ''}</td>
@@ -421,9 +442,11 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
               <tfoot>
                 <tr className="oc-total">
                   {allSymbols && <td />}
-                  <td colSpan={3}>Toplam ({rows.length})</td>
+                  <td colSpan={3} title={totals.count > rows.length ? `Listede son ${rows.length} tıklama; toplam bugünkü ${totals.count} tıklamanın` : undefined}>
+                    Günlük toplam ({totals.count})
+                  </td>
                   <td className="num">{totals.open ? fmtNumber(totals.open, 0) : ''}</td>
-                  <td colSpan={3} className="num muted" title="Gerçekleşen / açık pozisyon K/Z">
+                  <td colSpan={4} className="num muted" title="Gerçekleşen / açık pozisyon K/Z">
                     {fmtNumber(totals.realized, 0)} / {fmtNumber(totals.unrealized, 0)}
                   </td>
                   <td className={`num ${totals.total > 0 ? 'up' : totals.total < 0 ? 'down' : ''}`}>{fmtNumber(totals.total, 0)}</td>

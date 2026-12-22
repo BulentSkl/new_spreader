@@ -12,6 +12,7 @@ struct oct_parameter
     int64_t qty = 0;            // kontrat
     int tp_ticks = 0;           // TP: ortalama gerçekleşme ± kademe
     int sl_ticks = 0;           // SL: ortalama gerçekleşme ∓ kademe
+    int cancel_ticks = 0;       // >0: bekleyen giriş, fiyat bu kadar kademe uzaklaşınca iptal (0: kapalı)
     bool dry_run = true;        // emir göndermez; dolumları anlık fiyattan simüle eder
 
     static constexpr int64_t kMaxQty = 10000;
@@ -41,6 +42,7 @@ struct oct_parameter
             p.qty = j.value("qty", p.qty);
             p.tp_ticks = j.value("tp_ticks", p.tp_ticks);
             p.sl_ticks = j.value("sl_ticks", p.sl_ticks);
+            p.cancel_ticks = j.value("cancel_ticks", p.cancel_ticks);
             p.dry_run = j.value("dry_run", p.dry_run);
         }
         catch (const std::exception &e)
@@ -61,6 +63,9 @@ struct oct_parameter
         if (p.sl_ticks <= 0 || p.sl_ticks > kMaxTicks)
             return "SL kademe 1–" + std::to_string(kMaxTicks) + " arasında olmalı";
 
+        if (p.cancel_ticks < 0 || p.cancel_ticks > kMaxTicks)
+            return "İptal kademe 0–" + std::to_string(kMaxTicks) + " arasında olmalı";
+
         out = std::move(p);
         return {};
     }
@@ -68,7 +73,8 @@ struct oct_parameter
     nlohmann::json to_json() const
     {
         return {{"symbol", symbol},     {"side", side},         {"entry", entry},     {"qty", qty},
-                {"tp_ticks", tp_ticks}, {"sl_ticks", sl_ticks}, {"dry_run", dry_run}};
+                {"tp_ticks", tp_ticks}, {"sl_ticks", sl_ticks}, {"cancel_ticks", cancel_ticks},
+                {"dry_run", dry_run}};
     }
 
     std::string to_string() const { return to_json().dump(); }
