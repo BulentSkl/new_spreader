@@ -561,8 +561,9 @@ void IndexArbBot::EvaluateLocked(Clock::time_point now)
     last_index_ask_ = snap.ask;
     last_fut_bid_ = fb;
     last_fut_ask_ = fa;
-    last_open_basis_ = (snap.valid && fb > 0 && snap.missing_ask == 0) ? fb - snap.ask : NAN;
-    last_close_basis_ = (snap.valid && fa > 0 && snap.missing_bid == 0) ? fa - snap.bid : NAN;
+    // Tavandaki hisse alınamaz (limit_ask), tabandaki satılamaz (limit_bid): o yönde parti açılmaz
+    last_open_basis_ = (snap.valid && fb > 0 && snap.missing_ask == 0 && snap.limit_ask == 0) ? fb - snap.ask : NAN;
+    last_close_basis_ = (snap.valid && fa > 0 && snap.missing_bid == 0 && snap.limit_bid == 0) ? fa - snap.bid : NAN;
 
     if (status_ != BotStatus::Running || !inflight_.empty())
         return;

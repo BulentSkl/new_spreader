@@ -30,6 +30,10 @@
 // - Fiyatı olmayan tarafta yedek fiyat: son işlem, o da yoksa referans fiyatı (pay marj dosyası),
 //   o da yoksa önceki kapanış. Yedekle hesaplanan bileşenler missing_* olarak sayılır;
 //   missing_bid/ask > 0 iken o taraftaki değer gerçekleşebilir değildir.
+// - Tavan/taban: hisse tavandaysa (alış tavanda, satış yok) satış fiyatı yerine alış (tavan) fiyatı,
+//   tabandaysa (satış tabanda, alış yok) alış yerine satış (taban) fiyatı kullanılır. Bunlar eksik
+//   sayılmaz; limit_bid/limit_ask olarak ayrıca sayılır (o taraftan işlem yapılamaz: ör. IDX botu
+//   tavandaki hisseyi alamaz).
 // - Katkılar 128-bit tamsayı (mikro-TL × pay) tutulur: artımlı güncellemede yuvarlama birikmez.
 // - Hisseler birden çok partition thread'inden güncellendiği için durum kısa bir spinlock ile korunur.
 
@@ -56,6 +60,7 @@ struct IndexSnapshot
     int components = 0;
     int unresolved = 0;
     int missing_bid = 0, missing_ask = 0, missing_last = 0;
+    int limit_bid = 0, limit_ask = 0; // tabanda alışı / tavanda satışı olmayan (karşı taraf fiyatı kullanılan) bileşen
 };
 
 // Bot'lar için bileşen bilgisi (Components())
@@ -111,6 +116,10 @@ public:
                 if (ref <= 0)
                     ref = book->GetPrevClose();
                 c.ref_raw = ref > 0 ? static_cast<uint32_t>(std::llround(ref * std::pow(10.0, dec))) : 0;
+                const double up = PriceLimitStore::GetInstance().GetUpperLimit(book->Sym);
+                const double low = PriceLimitStore::GetInstance().GetLowerLimit(book->Sym);
+                c.up_raw = up > 0 ? static_cast<uint32_t>(std::llround(up * std::pow(10.0, dec))) : 0;
+                c.low_raw = low > 0 ? static_cast<uint32_t>(std::llround(low * std::pow(10.0, dec))) : 0;
                 comps.push_back(std::move(c));
             }
         }
@@ -181,11 +190,15 @@ public:
             sum_ask_ -= c.cask;
             missing_bid_ -= c.fb_bid;
             missing_ask_ -= c.fb_ask;
+            limit_bid_ -= c.lim_bid;
+            limit_ask_ -= c.lim_ask;
             UpdateSides(c);
             sum_bid_ += c.cbid;
             sum_ask_ += c.cask;
             missing_bid_ += c.fb_bid;
             missing_ask_ += c.fb_ask;
+            limit_bid_ += c.lim_bid;
+            limit_ask_ += c.lim_ask;
             ++seq_;
         }
         NotifyListeners(order_book_id); // kilit dışında
@@ -294,9 +307,11 @@ private:
         int64_t shares = 0;
         i128 scale = 1;      // ham fiyat → mikro-TL çarpanı (10^(6 - DecimalInPrice))
         uint32_t ref_raw = 0; // referans fiyatı (ham)
+        uint32_t up_raw = 0, low_raw = 0; // günlük tavan / taban (ham; 0: bilinmiyor)
         uint32_t bid = 0, ask = 0;
         i128 cbid = 0, cask = 0, clast = 0; // katkılar: ham fiyat × scale × pay
         bool fb_bid = false, fb_ask = false, fb_last = false;
+        bool lim_bid = false, lim_ask = false; // tavan/taban: karşı taraf fiyatı kullanıldı
     };
 
     static i128 Pow10(int n)
@@ -319,6 +334,13 @@ private:
     {
         bool dummy;
         uint32_t pb = c.bid, pa = c.ask;
+        // Tavan: satış yok, alış tavanda → satış yerine tavan; taban: alış yok, satış tabanda → alış yerine taban
+        c.lim_ask = pa == 0 && pb != 0 && c.up_raw != 0 && pb >= c.up_raw;
+        c.lim_bid = pb == 0 && pa != 0 && c.low_raw != 0 && pa <= c.low_raw;
+        if (c.lim_ask)
+            pa = pb;
+        if (c.lim_bid)
+            pb = pa;
         c.fb_bid = pb == 0;
         c.fb_ask = pa == 0;
         if (c.fb_bid)
@@ -333,6 +355,7 @@ private:
     {
         sum_bid_ = sum_ask_ = sum_last_ = 0;
         missing_bid_ = missing_ask_ = missing_last_ = 0;
+        limit_bid_ = limit_ask_ = 0;
         for (auto &c : comps_)
         {
             UpdateSides(c);
@@ -346,6 +369,8 @@ private:
             missing_bid_ += c.fb_bid;
             missing_ask_ += c.fb_ask;
             missing_last_ += c.fb_last;
+            limit_bid_ += c.lim_bid;
+            limit_ask_ += c.lim_ask;
         }
     }
 
@@ -380,6 +405,8 @@ private:
         s.missing_bid = missing_bid_;
         s.missing_ask = missing_ask_;
         s.missing_last = missing_last_;
+        s.limit_bid = limit_bid_;
+        s.limit_ask = limit_ask_;
         return s;
     }
 
@@ -401,6 +428,7 @@ private:
     int unresolved_ = 0;
     i128 sum_bid_ = 0, sum_ask_ = 0, sum_last_ = 0;
     int missing_bid_ = 0, missing_ask_ = 0, missing_last_ = 0;
+    int limit_bid_ = 0, limit_ask_ = 0;
     uint64_t seq_ = 0;
     uint64_t config_version_ = 0;
 
