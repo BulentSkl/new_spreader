@@ -37,6 +37,16 @@ const OVERSCAN = 10
 
 const isBuy = (side: string) => side === 'B' || side === 'Buy'
 const marketOf = (s: SymbolInfo): 'S' | 'V' => (s.productType === 3 || s.productType === 1 ? 'V' : 'S')
+
+/**
+ * Vadesi geçmiş kontrat mı? Spot sembollerde (productType 5) vade alanı sabit eski bir tarih
+ * (1988) olduğu için yalnızca vadeli ürünlere bakılır. Vade günü hâlâ işlem görür.
+ */
+function isExpired(s: SymbolInfo, today: Date): boolean {
+  if (s.productType === 5 || !s.expireDate) return false
+  const d = new Date(s.expireDate)
+  return !Number.isNaN(d.getTime()) && d.getFullYear() > 2000 && d < today
+}
 const decimalsOf = (mult: number) => Math.max(0, Math.round(Math.log10(mult || 1)))
 
 /** Bir fiyat seviyesindeki (taraf başına) kendi açık emirlerim */
@@ -527,11 +537,14 @@ function SymbolPicker({
 
   const list = useMemo(() => {
     const term = q.trim().toUpperCase()
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    // Vadesi geçmiş kontratlar listelenmez (sunucu pozisyonlar için onları da tutuyor)
+    const all = [...symbols.values()].filter((s) => !isExpired(s, today)).map((s) => s.code)
     if (!term) {
-      const codes = new Set([...symbols.values()].map((s) => s.code))
+      const codes = new Set(all)
       return recent.filter((c) => codes.has(c)).slice(0, 15)
     }
-    const all = [...symbols.values()].map((s) => s.code)
     const starts = all.filter((c) => c.startsWith(term)).sort()
     const contains = all.filter((c) => !c.startsWith(term) && c.includes(term)).sort()
     return [...starts, ...contains].slice(0, 50)
