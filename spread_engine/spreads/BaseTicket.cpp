@@ -249,6 +249,14 @@ void BaseTicket::CalcStatus()
 
     cumQty_ = future_cum_qty;
     leavesQty_ = quantity_ - cumQty_;
+
+    // Kapanmis ticket'a iptalden sonra gelen dolum (ornegin bekleyen spot bacagi) toplamlara
+    // islenir ama ticket'i yeniden acmaz: kalan 0, durum aynen kalir.
+    if (leavesQty_ > 0 && (status_ == "Canceled" || status_ == "Rejected"))
+    {
+        leavesQty_ = 0;
+        return;
+    }
     
     //  assert(future_leaves >= 0 && spot_leaves >= 0 && "kalan miktar negatif olamaz!");
 

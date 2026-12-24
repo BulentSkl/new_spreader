@@ -2,6 +2,21 @@
 #include "OrderBookStore.hpp"
 #include "spreads/ticket_store.hpp"
 #include "sp_common.hpp"
+#include <atomic>
+#include <ctime>
+
+namespace
+{
+// Bot emirlerinin elle düzeltilmesinde kullanılan emir no'ları: 0xA000-0xFFFF.
+// 0x5000 altı botların kendi sayacı, 0x5000-0x9FFF OuchClient::GenerateRetryToken.
+// Başlangıç günün saatinden alınır ki gün içi restart sonrası aynı token tekrar üretilmesin.
+uint32_t NextManualBotOrderNo()
+{
+    constexpr uint32_t kBase = 0xA000, kRange = 0x10000 - kBase;
+    static std::atomic<uint32_t> counter{static_cast<uint32_t>(std::time(nullptr) % 86400) / 4};
+    return kBase + counter.fetch_add(1) % kRange;
+}
+} // namespace
 
 void Account::ReplaceBISTOrder(std::string &order_token, uint32_t orderbook_id, std::string &side, int32_t price, int64_t qty, std::string &channel) const
 {
@@ -22,6 +37,13 @@ void Account::ReplaceBISTOrder(std::string &order_token, uint32_t orderbook_id, 
         {
             new_token = OrderTokenManager::GenerateToken(token_info.Market, token_info.TicketID, 0,
                                                           true, token_info.PairID);
+        }
+        else if (token_info.JobType != 'B')
+        {
+            // Bot emri: iş tipi (O, F, ...) korunmalı. 'B' token'ı verilirse gerçekleşme/iptal bota değil
+            // TicketStore'a yönlenir; bot emri hâlâ bekliyor sanır, gerçekleşme gateway'e de gitmez.
+            new_token = OrderTokenManager::GenerateBotToken(token_info.JobType, token_info.Market, token_info.TicketID,
+                                                            NextManualBotOrderNo());
         }
         else
         {

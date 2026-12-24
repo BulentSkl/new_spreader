@@ -744,17 +744,17 @@ void OuchClient::HandleOrderExecuted(const OMOrderExecuted &msg)
                     }
                     else
                     {
-                        logger->info("[ERROR] Order not found in exch_orders for token: {}", msg.OrderToken);
+                        HandleOrphanExecution(token_info, msg);
                     }
                 }
                 else
                 {
-                    logger->info("No runner found for ticket ID: {}", token_info.TicketID);
+                    HandleOrphanExecution(token_info, msg);
                 }
             }
             else
             {
-                logger->info("Ticket not found for ID: {}", token_info.TicketID);
+                HandleOrphanExecution(token_info, msg);
             }
         }
         else
@@ -796,6 +796,14 @@ void OuchClient::HandleOrderExecuted(const OMOrderExecuted &msg)
                     if (order->LeavesQty == 0)
                         RetireOrder(msg.OrderToken);
                 }
+                else
+                {
+                    HandleOrphanExecution(token_info, msg);
+                }
+            }
+            else
+            {
+                HandleOrphanExecution(token_info, msg);
             }
         }
     }
@@ -840,6 +848,52 @@ void OuchClient::HandleOrderExecuted(const OMOrderExecuted &msg)
         }
     }
 }
+
+void OuchClient::HandleOrphanExecution(const OrderTokenInfo &token, const OMOrderExecuted &msg)
+{
+    std::shared_ptr<exch_order> order;
+    {
+        std::lock_guard<std::mutex> lk(orders_mutex_);
+        auto it = exch_orders.find(msg.OrderToken);
+        if (it != exch_orders.end())
+            order = it->second;
+    }
+    if (!order)
+    {
+        // Gerçekleşme mesajında taraf (B/S) yok; emir bilinmeden işlem üretilemez.
+        logger->error("Orphan execution NOT forwarded, order unknown: {}, OrderBookID: {}, Quantity: {}, Price: {}, MatchID: {}",
+                      msg.OrderToken, msg.OrderBookID, msg.TradeQuantity, msg.TradePrice, msg.MatchID);
+        return;
+    }
+
+    auto transaction = std::make_shared<exch_execution>(
+        msg.OrderToken,
+        order->OrderID,
+        _account_id,
+        token.TicketID,
+        0, // pair bilinmiyor: yalnızca sembol pozisyonuna işlenir
+        msg.OrderBookID,
+        order->Symbol,
+        msg.TradeQuantity,
+        msg.TradePrice,
+        msg.MatchID,
+        msg.TimeStamp,
+        order->Side,
+        std::string(1, token.Market),
+        order->ContractSize);
+
+    if (!order->AddExecution(transaction))
+        return; // tekrar (replay)
+
+    logger->warn("Orphan execution (no ticket/bot {}) forwarded to gateway: {}, {} {}, Quantity: {}, Price: {}, MatchID: {}",
+                 token.TicketID, msg.OrderToken, order->Side, order->Symbol, msg.TradeQuantity, msg.TradePrice, msg.MatchID);
+    DSGateway::instance().send_object(transaction);
+    DSGateway::instance().send_object(order);
+
+    if (order->LeavesQty == 0)
+        RetireOrder(msg.OrderToken);
+}
+
 /*
 void OuchClient::HandleOrderRejected(const OMOrderRejected &msg)
 {

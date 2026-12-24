@@ -521,6 +521,10 @@ void LM_Runner_v2::HandleFutureExecution(const OrderTokenInfo &tokinfo, const st
 
 void LM_Runner_v2::HandleSpotExecution(const OrderTokenInfo &tokinfo, const std::shared_ptr<exch_order> &order, const std::shared_ptr<exch_execution> &transaction)
 {
+    // Iptal edilmis ticket spot dolumuyla yeniden baslamasin (yeni vadeli emir gonderirdi)
+    if (done_.load())
+        return;
+
     if (total_sent_qty < ticket_->GetQuantity())
     {
         if (!ticket_->HasWorkingSpots() && !ticket_->HasWorkingFutures())
@@ -612,6 +616,7 @@ void LM_Runner_v2::HandleOrderRejected(const OrderTokenInfo tokinfo, std::shared
         {
             ticket->SetFutLimitOrder(nullptr);
             ticket->SetAwaitingFutureLimitToken("");
+            ticket->SetLeavesQty(0);
             ticket->SetStatus("Rejected");
             ticket->SetReason("VIOP emri reddedildi (kod " + std::to_string(order->CancelReason) + ")");
             SetDone();
@@ -642,7 +647,11 @@ void LM_Runner_v2::HandleCanceled(const OrderTokenInfo tokinfo, std::shared_ptr<
         auto ticket = ticket_;
         if (ticket)
         {
+            // Emir ticket'tan degil dogrudan iptal edildi (BIST Emirleri paneli ya da borsa)
+            ticket->SetLeavesQty(0);
             ticket->SetStatus("Canceled");
+            if (ticket->GetReason().empty())
+                ticket->SetReason("VIOP emri iptal edildi (kod " + std::to_string(order->CancelReason) + ")");
             SetDone();
             DSGateway::instance().send_object(ticket);
         }

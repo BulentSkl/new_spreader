@@ -284,6 +284,8 @@ private:
     void HandleOrderAccepted(const OMOrderAccepted &msg);
     void HandleOrderReplaced(const OMOrderReplaced &msg);
     void HandleOrderExecuted(const OMOrderExecuted &msg);
+    // Ticket'ı/botu bulunamayan gerçekleşme: emir güncellenir, işlem gateway'e (DB + pozisyon) gider.
+    void HandleOrphanExecution(const OrderTokenInfo &token, const OMOrderExecuted &msg);
     void HandleOrderRejected(const OMOrderRejected &msg);
     void HandleOrderCanceled(const OMOrderCanceled &msg);
 

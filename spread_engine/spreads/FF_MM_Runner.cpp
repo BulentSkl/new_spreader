@@ -46,6 +46,7 @@ void FF_MM_Runner::Cancel(const std::string &reason)
     {
         ticket_->SetReason(reason);
     }
+    ticket_->SetLeavesQty(0);
     ticket_->SetStatus("Canceled");
 }
 
