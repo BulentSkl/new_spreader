@@ -124,15 +124,19 @@ namespace SpreadGW.Positions
         {
             lock (trade_lock)
             {
+                string symbol = SymbolPositionBook.NormalizeSymbol(trade.Symbol);
+
+                // Defterin piyasasi sembolden bulunur; trade.Market token harfidir ve yalnizca pair
+                // katmaninda bacak ayrimi icin kullanilir.
+                string market = SymbolStore.Instance.GetLedgerMarket(symbol);
+
                 // Kontrat buyuklugu gerceklesmeden gelir; yoksa piyasaya gore varsayilana duseriz.
                 long contract_size = trade.ContractSize > 0
                     ? trade.ContractSize
-                    : (trade.Market == "V" ? 100 : 1);
-
-                string symbol = SymbolPositionBook.NormalizeSymbol(trade.Symbol);
+                    : (market == "V" ? 100 : 1);
 
                 // Tek netlestirme: (Market, Symbol) bazinda FIFO. Kapanan lot parcalari geri doner.
-                var closes = symbol_book.ApplyFill(trade.Market, symbol, trade.Side, (long)trade.Qty,
+                var closes = symbol_book.ApplyFill(market, symbol, trade.Side, (long)trade.Qty,
                     trade.Price, trade.TimeStamp, contract_size);
 
                 foreach (var c in closes)
@@ -272,16 +276,18 @@ namespace SpreadGW.Positions
         // temsil eder; API'den gelen HESAPPORTFOYG ise bunlari gostermediginden tek basina yeterli degildir.
         //
         // Raporda pair kirilimi yoktur; defter zaten PairID tutmadigi icin bu bir kayip degildir.
-        public void RebuildSymbolOpenPositionsFromReport(string fonKodu, GeneksWebHisseV304 spotWeb, GeneksWebVIOP viopWeb)
+        //
+        // Rapor ya da gunun islemleri alinamazsa defter eksik kurulacagi icin hicbir sey degistirilmez.
+        // Donus: basariliysa null, degilse kullaniciya gosterilecek hata.
+        public string? RebuildSymbolOpenPositionsFromReport(string fonKodu, GeneksWebHisseV304 spotWeb, GeneksWebVIOP viopWeb)
         {
             lock (trade_lock)
             {
                 var kalemler = SpreadDB.Instance.GetLatestPortfoyKalemleri(fonKodu);
                 if (kalemler == null)
-                {
-                    AppLogger.Instance.Log("ERROR", $"RebuildSymbolOpenPositionsFromReport: Could not load report for {fonKodu}");
-                    return;
-                }
+                    return RebuildFailed($"{fonKodu} raporu okunamadı.");
+                if (kalemler.Count == 0)
+                    return RebuildFailed($"{fonKodu} için yüklenmiş rapor yok.");
 
                 var new_lots = new List<SymbolOpenPosition>();
 
@@ -298,18 +304,27 @@ namespace SpreadGW.Positions
                     new_lots.Add(BuildSymbolLotFromReport(k, market));
                 }
 
-                ApplyTodaysSpotOrders(new_lots, spotWeb);
-                ApplyTodaysViopTrades(new_lots, viopWeb);
+                string? error = ApplyTodaysSpotOrders(new_lots, spotWeb) ?? ApplyTodaysViopTrades(new_lots, viopWeb);
+                if (error != null)
+                    return RebuildFailed(error);
 
                 if (!symbol_book.Rebuild(new_lots))
-                    AppLogger.Instance.Log("ERROR", "RebuildSymbolOpenPositionsFromReport: symbol book could not be persisted");
+                    return RebuildFailed("Yeni defter veritabanına yazılamadı.");
+                return null;
             }
         }
 
-        private void ApplyTodaysSpotOrders(List<SymbolOpenPosition> lots, GeneksWebHisseV304 spotWeb)
+        private static string RebuildFailed(string reason)
+        {
+            AppLogger.Instance.Log("ERROR", $"RebuildSymbolOpenPositionsFromReport: {reason}");
+            return $"Pozisyonlar değiştirilmedi: {reason}";
+        }
+
+        // Donus: basariliysa null, degilse hata.
+        private string? ApplyTodaysSpotOrders(List<SymbolOpenPosition> lots, GeneksWebHisseV304 spotWeb)
         {
             if (spotWeb == null)
-                return;
+                return "Aracı kurum spot bağlantısı tanımlı değil.";
 
             List<Order> orders;
             try
@@ -318,12 +333,8 @@ namespace SpreadGW.Positions
             }
             catch (Exception ex)
             {
-                AppLogger.Instance.Log("ERROR", $"ApplyTodaysSpotOrders: {ex.Message}");
-                return;
+                return $"Günün spot işlemleri alınamadı: {ex.Message}";
             }
-
-            if (orders == null)
-                return;
 
             foreach (var ord in orders)
             {
@@ -341,12 +352,14 @@ namespace SpreadGW.Positions
 
                 SymbolPositionBook.ApplyFillOffline(lots, AccountID, "S", ord.Symbol, side, qty, price, ord.OrderTime, 1);
             }
+            return null;
         }
 
-        private void ApplyTodaysViopTrades(List<SymbolOpenPosition> lots, GeneksWebVIOP viopWeb)
+        // Donus: basariliysa null, degilse hata.
+        private string? ApplyTodaysViopTrades(List<SymbolOpenPosition> lots, GeneksWebVIOP viopWeb)
         {
             if (viopWeb == null)
-                return;
+                return "Aracı kurum VİOP bağlantısı tanımlı değil.";
 
             List<Trade> trades;
             try
@@ -355,12 +368,8 @@ namespace SpreadGW.Positions
             }
             catch (Exception ex)
             {
-                AppLogger.Instance.Log("ERROR", $"ApplyTodaysViopTrades: {ex.Message}");
-                return;
+                return $"Günün VİOP işlemleri alınamadı: {ex.Message}";
             }
-
-            if (trades == null)
-                return;
 
             foreach (var trd in trades)
             {
@@ -377,6 +386,7 @@ namespace SpreadGW.Positions
 
                 SymbolPositionBook.ApplyFillOffline(lots, AccountID, "V", trd.Symbol, side, qty, trd.Price, trd.TradeTime, contract_size);
             }
+            return null;
         }
 
         private SymbolOpenPosition BuildSymbolLotFromReport(PortfoyKalemi k, string market)

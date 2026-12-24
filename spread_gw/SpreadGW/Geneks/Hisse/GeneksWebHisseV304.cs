@@ -209,12 +209,15 @@ namespace SpreadGW.Geneks.Hisse
                 throw new Exception(ex.Message);
             }
 
-            if (!string.IsNullOrEmpty(httpResp))
+            // Hata boş listeyle karışmasın: çağıran, işlem yok ile liste alınamadı'yı ayırmak zorunda.
+            if (string.IsNullOrEmpty(httpResp))
+                throw new Exception("Aracı kurum boş cevap döndü.");
+            else
             {
                 var hgi_resp = GUNLUKISLEM_RESP.Parse(httpResp);
 
                 if (!hgi_resp.Success)
-                    throw new Exception(hgi_resp.Hata);
+                    throw new Exception(hgi_resp.Hata ?? "Aracı kurum cevabı anlaşılamadı.");
 
                 if (hgi_resp.Emirler.Count > 0)
                 {

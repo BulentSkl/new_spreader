@@ -99,6 +99,21 @@ namespace SpreadGW
                 return sym;
             else return null;
         }
+
+        /// <summary>
+        /// Sembol defterinde kullanılan piyasa: spot "S", vadeli "V". Gerçekleşmedeki Market emir
+        /// token'ından gelir ve stratejiye göre değişir (F/N, T, L/R); deftere onunla yazılırsa aynı
+        /// sembolün alış ve satışı ayrı anahtarlara düşüp netleşmez.
+        /// </summary>
+        public string GetLedgerMarket(string symbol)
+        {
+            var sym = GetSymbolByCode(symbol);
+            if (sym != null)
+                return sym.ProductType == 5 ? "S" : "V";
+            // Orderbook'ta artık olmayan (vadesi geçmiş) sözleşme
+            return symbol.StartsWith("F_") || symbol.StartsWith("TM_F_") ? "V" : "S";
+        }
+
         public List<Symbol> GetAllSymbols()
         {
             return Symbols.Values.ToList();

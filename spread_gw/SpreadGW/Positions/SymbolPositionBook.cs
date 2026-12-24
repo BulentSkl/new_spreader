@@ -55,8 +55,16 @@ namespace SpreadGW.Positions
                     {
                         if (lot.OpenQuantity <= 0)
                             continue;
+                        // Eski kayitlar token harfiyle (F/N/T/L/R) yazilmis olabilir.
+                        lot.Market = SymbolStore.Instance.GetLedgerMarket(lot.Symbol);
                         GetOrCreateList(lot.Market, lot.Symbol).Add(lot);
                     }
+
+                    foreach (var list in _lots.Values)
+                        if (list.Any(l => l.Side != list[0].Side))
+                            AppLogger.Instance.Log("WARNING",
+                                $"Sembol defterinde ayni sembolde iki yonlu lot var: {list[0].Symbol}, hesap {account_id}. " +
+                                "Kurumdan guncelleyin.");
                 }
 
                 Changed = true;

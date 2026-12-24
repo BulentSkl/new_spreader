@@ -575,6 +575,7 @@ namespace SpreadGW.DB
                     command.CommandText = commandText;
                     command.Parameters.AddWithValue("@market", pos.Market);
                     command.Parameters.AddWithValue("@symbol", pos.Symbol);
+                    command.Parameters.AddWithValue("@pairid", pos.PairID);
                     command.Parameters.AddWithValue("@accountid", pos.AccountID);
                     command.Parameters.AddWithValue("@side", pos.Side);
                     command.Parameters.AddWithValue("@openingtime", pos.OpeningTime);
@@ -1180,6 +1181,24 @@ namespace SpreadGW.DB
                 AppLogger.Instance.Log("ERROR", $"DB Error on GetExecutions: {ex.Message}");
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Son 7 günün gerçekleşme anahtarları (ordertoken, matchid); tablodaki tekil anahtarla aynı.
+        /// Gateway açılışında, engine'in tekrar gönderdiği gerçekleşmeleri tanımak için okunur.
+        /// </summary>
+        internal List<(string OrderToken, string MatchID)> GetRecentExecutionKeys()
+        {
+            var keys = new List<(string, string)>();
+            using var conn = new NpgsqlConnection(_connectionString);
+            conn.Open();
+            using var cmd = new NpgsqlCommand(@"
+                SELECT coalesce(ordertoken, ''), coalesce(matchid, '')
+                FROM bist_executions WHERE timestamp >= CURRENT_DATE - 7", conn);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                keys.Add((r.GetString(0), r.GetString(1)));
+            return keys;
         }
 
         // Yazma kuyrugu bosalana kadar (en fazla timeout_ms) bekler.

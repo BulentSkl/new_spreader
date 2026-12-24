@@ -498,19 +498,18 @@ namespace SpreadGW.Geneks.VIOP
             VIOP_GER_REQ req = new VIOP_GER_REQ();
             string cmd = req.GetCmd(accDetail);
             string httpResp = "";
-            try
-            {
-                httpResp = RequestUrl(cmd);
-            }
-            catch (Exception ex)
-            {
-                return new List<Trade>();
-            }
+            httpResp = RequestUrl(cmd);
 
-            if (!string.IsNullOrEmpty(httpResp))
+            // Hata boş listeyle karışmasın: çağıran, işlem yok ile liste alınamadı'yı ayırmak zorunda.
+            if (string.IsNullOrEmpty(httpResp))
+                throw new Exception("Aracı kurum boş cevap döndü.");
+            else
             {
                 var ger_resp = VIOP_GER_RESP.Parse(httpResp);
-                if (ger_resp.Success && ger_resp.Islemler.Count > 0)
+                if (!ger_resp.Success)
+                    throw new Exception(ger_resp.Hata ?? "Aracı kurum cevabı anlaşılamadı.");
+
+                if (ger_resp.Islemler.Count > 0)
                 {
                     foreach (var ger in ger_resp.Islemler)
                     {
@@ -543,10 +542,6 @@ namespace SpreadGW.Geneks.VIOP
                     }
                     Trades.Clear();
                     Trades.AddRange(retList);
-                    //OnTradeListChanged?.Invoke(this, new TradeListChangedEventArgs(this, retList));
-                }
-                else if (ger_resp.Success)
-                {
                     //OnTradeListChanged?.Invoke(this, new TradeListChangedEventArgs(this, retList));
                 }
             }

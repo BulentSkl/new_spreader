@@ -92,13 +92,17 @@ namespace SpreadGW
             }
         }
 
+        // Borsanin reddettigi/iptal ettigi LM ticket'larda engine LeavesQty'yi sifirlamiyor;
+        // calisan miktar icin duruma da bakilir (web'deki DONE_TICKET ile ayni liste).
+        private static bool IsDone(string status) => status is "Filled" or "Canceled" or "Cancelled" or "Rejected" or "Done";
+
         internal long GetWorkingQty(long pair_id)
         {
             _lock.EnterReadLock();
             try
             {
                 return tickets.Values
-               .Where(p => p.Side == "Buy" && p.PairID == pair_id)
+               .Where(p => p.Side == "Buy" && p.PairID == pair_id && !IsDone(p.Status))
                .Sum(p => p.LeavesQty);
 
             }

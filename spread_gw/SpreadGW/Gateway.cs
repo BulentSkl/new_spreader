@@ -32,7 +32,9 @@ namespace SpreadGW
         private readonly HashSet<long> _mobileBookSubs = new();
         private readonly object _mobileBookSubsLock = new();
 
-        private readonly HashSet<string> all_executions = new();
+        // İşlenmiş gerçekleşmeler. Anahtar (OrderToken, MatchID): kendi emirlerimiz birbiriyle eşleşince
+        // alış ve satış bacağı aynı MatchID ile gelir, yalnız MatchID'ye bakmak ikinci bacağı düşürür.
+        private readonly HashSet<(string OrderToken, string MatchID)> all_executions = new();
         private readonly object syncExec = new();
 
         private DSClient ds_client;
@@ -90,6 +92,7 @@ namespace SpreadGW
                 acc.StartSpotWeb();
                 SendMarginInfo(acc);
             }
+            LoadProcessedExecutions();
             CheckOfflineMessages();
 
             ds_client.OnMarketData += OnMarketDataUpdate;
@@ -128,6 +131,22 @@ namespace SpreadGW
             else if (!string.IsNullOrEmpty(AppSettings.MBridgeIP))
             {
                 AppLogger.Instance.Log("WARNING", "MBridge devre dışı: connections:MBridgeDeviceKey tanımlı değil.");
+            }
+        }
+
+        // Restart sonrası engine'in tekrar gönderdiği gerçekleşme deftere ikinci kez işlenmesin.
+        private void LoadProcessedExecutions()
+        {
+            try
+            {
+                lock (syncExec)
+                    foreach (var key in SpreadDB.Instance.GetRecentExecutionKeys())
+                        all_executions.Add(key);
+                AppLogger.Instance.Log("INFO", $"{all_executions.Count} islenmis gerceklesme yuklendi.");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Instance.Log("ERROR", $"Islenmis gerceklesmeler okunamadi, tekrar gelenler ayirt edilemeyecek: {ex.Message}");
             }
         }
 
@@ -355,6 +374,8 @@ namespace SpreadGW
                     TicketID = e.TicketID,
                     PairID = e.PairID,
                     AccountID = e.AccountID,
+                    // Engine tanımı bulamadığında 1 gönderir; o durumda orderbook tablosundaki değer esastır.
+                    ContractSize = e.ContractSize > 1 ? e.ContractSize : symDef.ContractSize,
                     TimeStamp = new DateTime(1970, 1, 1).AddTicks((long)e.TimeStamp / 100)
                 };
 
@@ -367,12 +388,11 @@ namespace SpreadGW
                 try
                 {
                     Console.WriteLine($"Execution: {execution.MatchID}, COUNT: {all_executions.Count} * Symbol: {execution.Symbol}, Price: {execution.Price}, Qty: {execution.Qty}, Side: {execution.Side}");
-                    if (all_executions.Contains(execution.MatchID))
+                    if (!all_executions.Add((execution.OrderToken ?? "", execution.MatchID ?? "")))
                     {
-                        Console.WriteLine($"Already has execution: {execution.MatchID}");
+                        Console.WriteLine($"Already has execution: {execution.OrderToken} / {execution.MatchID}");
                         return;
                     }
-                    all_executions.Add(execution.MatchID);
 
                     // bist_execution client'a gonderilmiyor; ortalama gerceklesme fiyati
                     // engine tarafinda hesaplanip bist_order icinde AvgPrice olarak geliyor.
@@ -882,7 +902,8 @@ namespace SpreadGW
         public CommandResult RebuildSymbolPositions(long accountId)
         {
             if (!AccountManager.Instance.TryGetAccount(accountId, out var account)) return CommandResult.Fail("Hesap bulunamadı.");
-            account.Positions.RebuildSymbolOpenPositionsFromReport(account.AccountName, account.spot_web, account.viop_web);
+            string? error = account.Positions.RebuildSymbolOpenPositionsFromReport(account.AccountName, account.spot_web, account.viop_web);
+            if (error != null) return CommandResult.Fail(error);
             web.PositionsReloaded(accountId);
             return CommandResult.Success();
         }
@@ -1103,7 +1124,7 @@ namespace SpreadGW
 
                     if (tot_spot_need > position.Spot_Quantity && !IsShortSellEnabled(ticket))
                     {
-                        Reject(ticket, "Not enough long spot position!");
+                        Reject(ticket, $"Not enough long spot position! (spot {position.Spot_Quantity}, gereken {tot_spot_need} = ({working_spot} bekleyen + {ticket.Quantity}) x {contract_size})");
                         return false;
                     }
 
