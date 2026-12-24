@@ -642,10 +642,12 @@ void OuchClient::HandleOrderReplaced(const OMOrderReplaced &msg)
     auto order = UpdateToken(msg.PreviousOrderToken, msg.ReplacementOrderToken);
     if (order)
     {
-        std::lock_guard<std::mutex> lk(rep_token_mtx_);
-        auto rep_req = replace_requests.find(msg.ReplacementOrderToken);
-        if (rep_req != replace_requests.end())
-            replace_requests.erase(rep_req);
+        // Kilit yalnızca kaydı silerken tutulur. Aşağıdaki HandleReplaced içinden bot yeni bir Replace
+        // gönderebilir; ReplaceOrder aynı kilidi alır (kilit açık kalırsa bu thread kendini kilitler).
+        {
+            std::lock_guard<std::mutex> lk(rep_token_mtx_);
+            replace_requests.erase(msg.ReplacementOrderToken);
+        }
 
         //  order->Quantity = msg.Quantity;
         order->Price = msg.Price;
