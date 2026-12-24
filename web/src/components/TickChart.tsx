@@ -20,6 +20,7 @@ interface Props {
 const STEP = 4 // px / tick
 const MAX_POINTS = 2000
 const AXIS_W = 56
+const GAP = 32 // son tick ile sağ eksen arasındaki boşluk (uç çizgileri burada)
 
 /**
  * Basit tick grafiği: bid/ask her değiştiğinde bir nokta, yalnızca görünen alan çizilir.
@@ -66,14 +67,15 @@ export function TickChart({ quote, resetKey, digits, levels }: Props) {
     const col = (n: string, d: string) => cs.getPropertyValue(n).trim() || d
     const cBuy = col('--sp-buy', '#2e7d32')
     const cSell = col('--sp-sell', '#c62828')
-    const cDim = col('--sp-text-dim', '#888')
-    const cGrid = col('--sp-border', '#333')
-    const cWarn = col('--sp-warn', '#e0a000')
+    // Zemin her temada siyah: yazı/ızgara/ortalama renkleri temadan bağımsız
+    const cDim = '#9a9a9a'
+    const cGrid = '#262626'
+    const cWarn = '#efe765'
     ctx.font = `10px ${cs.fontFamily || 'sans-serif'}`
     ctx.textBaseline = 'middle'
 
     const plotW = Math.max(10, w - AXIS_W)
-    const n = Math.max(2, Math.floor(plotW / STEP) + 1)
+    const n = Math.max(2, Math.floor((plotW - GAP) / STEP) + 1)
     const all = pts.current
     const vis = all.slice(Math.max(0, all.length - n)).filter((p) => p.bid > 0 || p.ask > 0)
     if (vis.length === 0) {
@@ -97,8 +99,9 @@ export function TickChart({ quote, resetKey, digits, levels }: Props) {
     hi += pad
     const padY = 6
     const y = (v: number) => padY + ((hi - v) / (hi - lo)) * (h - 2 * padY)
-    // en yeni tick sağ kenarda
-    const x = (i: number) => plotW - (vis.length - 1 - i) * STEP
+    // en yeni tick sağ eksenden GAP kadar içeride
+    const lastX = plotW - GAP
+    const x = (i: number) => lastX - (vis.length - 1 - i) * STEP
 
     // yatay ızgara + eksen etiketleri
     ctx.strokeStyle = cGrid
@@ -132,7 +135,7 @@ export function TickChart({ quote, resetKey, digits, levels }: Props) {
     // basamaklı bid/ask çizgileri
     const line = (get: (p: BestQuote) => number, color: string) => {
       ctx.strokeStyle = color
-      ctx.lineWidth = 1.5
+      ctx.lineWidth = 1
       ctx.beginPath()
       let started = false
       let prevY = 0
@@ -142,8 +145,9 @@ export function TickChart({ quote, resetKey, digits, levels }: Props) {
           started = false
           return
         }
-        const xx = x(i)
-        const yy = y(v)
+        // yarım piksel: 1 px çizgi net çıksın
+        const xx = Math.round(x(i)) + 0.5
+        const yy = Math.round(y(v)) + 0.5
         if (!started) {
           ctx.moveTo(xx, yy)
           started = true
@@ -158,14 +162,22 @@ export function TickChart({ quote, resetKey, digits, levels }: Props) {
     line((p) => p.ask, cSell)
     line((p) => p.bid, cBuy)
 
-    // son fiyat etiketleri (sağ eksende)
+    // son fiyat etiketleri (sağ eksende) ve etiketten son çizilen noktaya uzanan uç çizgisi
     const last = vis[vis.length - 1]
     const tag = (v: number, color: string, other: number) => {
       if (!(v > 0)) return
-      let yy = y(v)
-      // bid/ask etiketleri üst üste binmesin
-      if (other > 0 && Math.abs(y(other) - yy) < 13) yy += v > other ? -6.5 : 6.5
-      yy = Math.min(h - 7, Math.max(7, yy))
+      let yy = Math.min(h - 7, Math.max(7, y(v)))
+      // Spread daralınca etiketler üst üste binmez: iki fiyatın ortasında bitişik dururlar
+      if (other > 0 && Math.abs(y(other) - y(v)) < 13) {
+        const mid = Math.min(h - 13.5, Math.max(13.5, (y(v) + y(other)) / 2))
+        yy = mid + (v > other ? -6.5 : 6.5)
+      }
+      ctx.strokeStyle = color
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(Math.round(lastX) + 0.5, Math.round(y(v)) + 0.5)
+      ctx.lineTo(plotW + 1, Math.round(y(v)) + 0.5) // hep yatay; etiket kaysa da kendi fiyatında
+      ctx.stroke()
       ctx.fillStyle = color
       ctx.fillRect(plotW + 1, yy - 6.5, AXIS_W - 1, 13)
       ctx.fillStyle = '#fff'

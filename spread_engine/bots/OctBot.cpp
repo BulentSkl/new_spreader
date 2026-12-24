@@ -8,7 +8,6 @@
 
 #include "AccountManager.hpp"
 #include "DSGateway.hpp"
-#include "IndexCalculator.hpp"
 #include "OrderBookStore.hpp"
 #include "bots/BotStore.hpp"
 #include "postgredb.hpp"
@@ -78,7 +77,6 @@ size_t OctBot::RestoreAll()
                 bot->restored_realized_ = num("realized_pnl");
                 bot->restored_entry_avg_ = num("entry_avg");
                 bot->restored_exit_avg_ = num("exit_avg");
-                bot->restored_armed_ = r.value("phase", std::string{}) == "armed";
             }
             catch (const std::exception &)
             {
@@ -151,6 +149,9 @@ void OctBot::Start()
                 fail("Yalnızca VİOP kontratları: " + params_.symbol);
         }
 
+        if (!remove && !halted_ && params_.legacy_trigger)
+            fail("Endeks tetiği kaldırıldı; sayfayı yenileyin");
+
         if (!remove && !halted_ && !params_.dry_run)
         {
             account_ = AccountManager::GetInstance().GetAccountById(account_id_);
@@ -172,35 +173,28 @@ void OctBot::Start()
             last_ask_ = book_->RawAsk();
         }
 
-        if (!remove && halted_ && restored_armed_)
-            fail("Engine yeniden başlatıldı; kurulu tetik iptal edildi");
-        else if (!remove && !halted_ && !params_.trigger_index.empty())
+        if (!remove && !halted_)
         {
-            index_ = IndexStore::Instance().Get(params_.trigger_index);
-            if (!index_)
-                fail("Endeks tanımı bulunamadı: " + params_.trigger_index);
-            else if (!continuous_)
-                fail("Kontrat sürekli işlemde değil");
-            else if (FutTickPointsLocked() <= 0)
-                fail("Fiyat kademesi hesaplanamadı");
-            else
-            {
-                index_->AddListener(shared_from_this());
-                index_subscribed_ = true;
-                trigger_.Configure(std::chrono::milliseconds(params_.trigger_window_ms));
-                armed_ = true;
-                status_ = BotStatus::Running;
-                app_logger->info("OCT bot {}{}: {} tetik kuruldu: {} {} kademe / {} ms, {} kontrat, TP {} / SL {} kademe", id_,
-                                 params_.dry_run ? " [dry-run]" : "", params_.symbol, params_.trigger_index, params_.trigger_ticks,
-                                 params_.trigger_window_ms, params_.qty, params_.tp_ticks, params_.sl_ticks);
-                EvalTriggerLocked(Clock::now());
-            }
-        }
-        else if (!remove && !halted_)
-        {
-            const auto err = StartCoreLocked();
+            oct::Params p;
+            p.buy = params_.side == "B";
+            p.market = params_.entry == "market";
+            p.qty = params_.qty;
+            p.tp_ticks = params_.tp_ticks;
+            p.sl_ticks = params_.sl_ticks;
+            p.cancel_ticks = params_.cancel_ticks;
+            core_ = std::make_unique<oct::Core>(p, MakeActionsLocked());
+            const auto err = core_->Start(last_bid_, last_ask_, continuous_);
             if (!err.empty())
                 fail(err);
+            else
+            {
+                status_ = BotStatus::Running;
+                app_logger->info("OCT bot {}{}: {} {} {} {} kontrat, TP {} / SL {} kademe", id_, params_.dry_run ? " [dry-run]" : "",
+                                 params_.symbol, params_.side == "B" ? "AL" : "SAT", params_.entry, params_.qty, params_.tp_ticks,
+                                 params_.sl_ticks);
+                DrainSimLocked(Clock::now());
+                AfterCoreLocked();
+            }
         }
         if (remove)
             finished_published_ = true;
@@ -227,9 +221,7 @@ void OctBot::Update(const std::string &status, const std::string &)
         // TP/SL ve diğer parametreler açıldıktan sonra değişmez; yalnızca kapatma ve giriş hizalama işlenir
         if (status == kRealign)
         {
-            if (armed_)
-                app_logger->info("OCT bot {}: tetik bekliyor, hizalanacak giriş yok", id_);
-            else if (!core_ || halted_)
+            if (!core_ || halted_)
                 reason_ = "Bot emirleri takip etmiyor";
             else
             {
@@ -240,19 +232,20 @@ void OctBot::Update(const std::string &status, const std::string &)
                 AfterCoreLocked();
             }
         }
+        else if (status == kCancelEntry)
+        {
+            if (!core_ || halted_)
+                reason_ = "Bot emirleri takip etmiyor";
+            else
+            {
+                core_->RequestCancelEntry(Clock::now());
+                DrainSimLocked(Clock::now());
+                AfterCoreLocked();
+            }
+        }
         else if (status == BotStatusRequest::Cancel || status == BotStatusRequest::Stop)
         {
-            if (armed_)
-            {
-                armed_ = false;
-                status_ = BotStatus::Canceled;
-                reason_ = "Kullanıcı tetiği iptal etti";
-                DetachLocked();
-                finished_published_ = true;
-                remove = true;
-                app_logger->info("OCT bot {}: tetik iptal", id_);
-            }
-            else if (halted_ || !core_)
+            if (halted_ || !core_)
             {
                 // İşlem görmüş bot "done" kapanır: K/Z listede ve toplamda kalsın (canceled listelenmez)
                 const bool traded = restored_pos_ != 0 || restored_realized_ != 0 || restored_entry_avg_ != 0;
@@ -289,90 +282,6 @@ void OctBot::DetachLocked()
     if (subscribed_ && book_)
         book_->Unsubscribe(shared_from_this());
     subscribed_ = false;
-    if (index_subscribed_ && index_)
-        index_->RemoveListener(this);
-    index_subscribed_ = false;
-}
-
-// Giriş emrini gönderip bracket'i başlatır (doğrudan tıklama ya da tetik). Hata metni boşsa başladı.
-std::string OctBot::StartCoreLocked()
-{
-    oct::Params p;
-    p.buy = params_.side == "B";
-    p.market = params_.entry == "market";
-    p.qty = params_.qty;
-    p.tp_ticks = params_.tp_ticks;
-    p.sl_ticks = params_.sl_ticks;
-    p.cancel_ticks = params_.cancel_ticks;
-    core_ = std::make_unique<oct::Core>(p, MakeActionsLocked());
-    const auto err = core_->Start(last_bid_, last_ask_, continuous_);
-    if (!err.empty())
-        return err;
-    status_ = BotStatus::Running;
-    app_logger->info("OCT bot {}{}: {} {} {} {} kontrat, TP {} / SL {} kademe", id_, params_.dry_run ? " [dry-run]" : "",
-                     params_.symbol, params_.side == "B" ? "AL" : "SAT", params_.entry, params_.qty, params_.tp_ticks, params_.sl_ticks);
-    DrainSimLocked(Clock::now());
-    AfterCoreLocked();
-    return {};
-}
-
-// Vadelinin o anki fiyatında 1 kademenin puan karşılığı (0: hesaplanamadı)
-double OctBot::FutTickPointsLocked() const
-{
-    if (!book_)
-        return 0;
-    const uint32_t raw = last_bid_ && last_ask_ ? last_bid_ / 2 + last_ask_ / 2 : (last_bid_ ? last_bid_ : last_ask_);
-    if (raw == 0)
-        return 0;
-    const uint32_t up = book_->ShiftTicks(raw, 1);
-    const double mult = book_->PriceMultiplier();
-    return up > raw && mult > 0 ? (up - raw) / mult : 0;
-}
-
-// Tetik bekliyorsa endeks örneğini alır; koşul oluşursa yönü belirleyip girişi açar (tek seferlik)
-void OctBot::EvalTriggerLocked(Clock::time_point now)
-{
-    if (!armed_ || !index_)
-        return;
-    const IndexSnapshot s = index_->Snapshot();
-    idx_bid_ = s.bid;
-    idx_ask_ = s.ask;
-    idx_valid_ = s.valid && s.missing_bid == 0 && s.missing_ask == 0;
-    const double tick = FutTickPointsLocked();
-    trig_threshold_ = tick * params_.trigger_ticks;
-    // Vadeli sürekli işlemde değilken geçmiş tutulmaz (seans geçişinde sahte hareket olmasın)
-    const int dir = trigger_.Push(now, idx_bid_, idx_ask_, idx_valid_ && continuous_ && tick > 0, trig_threshold_);
-    if (trigger_.Up() > max_up_ || trigger_.Down() > max_down_)
-    {
-        max_up_ = std::max(max_up_, trigger_.Up());
-        max_down_ = std::max(max_down_, trigger_.Down());
-        MarkPublish();
-    }
-    if (dir == 0)
-        return;
-
-    armed_ = false;
-    triggered_ = true;
-    fired_move_ = dir > 0 ? trigger_.Up() : trigger_.Down();
-    fired_idx_ = dir > 0 ? idx_bid_ : idx_ask_;
-    fired_at_ms_ = NowMs();
-    if (index_subscribed_)
-        index_->RemoveListener(this);
-    index_subscribed_ = false;
-    params_.side = dir > 0 ? "B" : "S";
-    params_.entry = "market";
-    app_logger->info("OCT bot {}{}: TETİK {} — endeks {} {:.2f} puan ({} ms, eşik {:.2f}), endeks bid/ask {:.2f}/{:.2f}, vadeli {}/{}",
-                     id_, params_.dry_run ? " [dry-run]" : "", dir > 0 ? "AL" : "SAT", dir > 0 ? "yukarı" : "aşağı", fired_move_,
-                     params_.trigger_window_ms, trig_threshold_, idx_bid_, idx_ask_, last_bid_, last_ask_);
-    const auto err = StartCoreLocked();
-    if (!err.empty())
-    {
-        status_ = BotStatus::Canceled;
-        reason_ = "Tetiklendi ama giriş açılamadı: " + err;
-        DetachLocked();
-        app_logger->warn("OCT bot {}: {}", id_, reason_);
-    }
-    MarkPublish();
 }
 
 // ---------------------------------------------------------------- Çekirdek bağlantısı
@@ -575,26 +484,13 @@ std::optional<oct::Role> OctBot::RoleOf(const exch_order *o) const
 
 // ---------------------------------------------------------------- Kitap / zamanlayıcı
 
-void OctBot::NotifyOrderBookUpdate(uint64_t order_book_id, uint8_t change_type)
+void OctBot::NotifyOrderBookUpdate(uint64_t, uint8_t change_type)
 {
     if (change_type != 0)
         return;
     std::unique_lock<std::mutex> lk(mutex_, std::try_to_lock);
     if (!lk.owns_lock() || !book_)
         return; // meşgul: Tick (≤ 1 ms) yeniden değerlendirir
-    if (order_book_id != book_->OrderBookID)
-    {
-        // Endeks bileşeni değişti (endeks dinleyicisi)
-        if (armed_)
-        {
-            last_bid_ = book_->RawBid();
-            last_ask_ = book_->RawAsk();
-            EvalTriggerLocked(Clock::now());
-            if (!armed_)
-                MarkPublish();
-        }
-        return;
-    }
     const uint32_t b = book_->RawBid(), a = book_->RawAsk();
     if (b == last_bid_ && a == last_ask_)
         return;
@@ -619,12 +515,6 @@ void OctBot::Tick()
         if (finished_published_)
             return;
         const auto now = Clock::now();
-        if (armed_ && book_)
-        {
-            last_bid_ = book_->RawBid();
-            last_ask_ = book_->RawAsk();
-            EvalTriggerLocked(now);
-        }
         if (book_ && core_ && !core_->Finished())
         {
             last_bid_ = book_->RawBid();
@@ -792,7 +682,7 @@ nlohmann::json OctBot::ReportLocked() const
     }
     else
     {
-        r["phase"] = armed_ ? "armed" : halted_ ? "halted" : "new";
+        r["phase"] = halted_ ? "halted" : "new";
         r["tp"] = nullptr;
         r["sl"] = nullptr;
         r["entry"] = nullptr;
@@ -807,25 +697,6 @@ nlohmann::json OctBot::ReportLocked() const
     const uint32_t mark_raw = pos > 0 ? last_bid_ : last_ask_;
     r["unrealized_pnl"] = pos != 0 && mark_raw && mult > 0 ? nlohmann::json((mark_raw / mult - avg) * static_cast<double>(pos) * cs)
                                                            : nlohmann::json(nullptr);
-    if (!params_.trigger_index.empty())
-    {
-        const double tick = trig_threshold_ > 0 && params_.trigger_ticks > 0 ? trig_threshold_ / params_.trigger_ticks : 0;
-        r["trigger"] = {{"index", params_.trigger_index},
-                        {"ticks", params_.trigger_ticks},
-                        {"window_ms", params_.trigger_window_ms},
-                        {"armed", armed_},
-                        {"fired", triggered_},
-                        {"threshold", trig_threshold_},
-                        {"idx_bid", idx_bid_ > 0 ? nlohmann::json(idx_bid_) : nlohmann::json(nullptr)},
-                        {"idx_ask", idx_ask_ > 0 ? nlohmann::json(idx_ask_) : nlohmann::json(nullptr)},
-                        {"idx_valid", idx_valid_},
-                        // kurulumdan beri en büyük hareket, vadeli kademesi cinsinden
-                        {"max_up_ticks", tick > 0 ? max_up_ / tick : 0.0},
-                        {"max_down_ticks", tick > 0 ? max_down_ / tick : 0.0},
-                        {"fired_move", triggered_ ? nlohmann::json(fired_move_) : nlohmann::json(nullptr)},
-                        {"fired_idx", triggered_ ? nlohmann::json(fired_idx_) : nlohmann::json(nullptr)},
-                        {"fired_at", triggered_ ? nlohmann::json(fired_at_ms_) : nlohmann::json(nullptr)}};
-    }
     r["order_seq"] = order_seq_;
     r["updated"] = NowMs();
     return r;

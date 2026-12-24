@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <deque>
 #include <functional>
 #include <string>
 
@@ -210,7 +209,7 @@ public:
             return "Bekleyen giriş emri yok";
         if (entry_.Busy())
             return "Giriş emrinde bekleyen işlem var";
-        if (close_requested_ || phase_ == Phase::Stopping || phase_ == Phase::Closing)
+        if (close_requested_ || cancel_entry_requested_ || phase_ == Phase::Stopping || phase_ == Phase::Closing)
             return "Tıklama kapanıyor";
         if (!continuous_)
             return "Kontrat sürekli işlemde değil";
@@ -264,6 +263,18 @@ public:
             reason_ = "Çıkış emri reddedildi: " + why;
         }
         Log(reason_);
+        Reconcile(now);
+    }
+
+    /// Yalnızca bekleyen girişi (ya da kalanını) iptal eder; açık pozisyon varsa TP/SL ile devam eder.
+    void RequestCancelEntry(Clock::time_point now)
+    {
+        if (Finished() || !entry_.live)
+            return;
+        cancel_entry_requested_ = true;
+        if (pos_ == 0)
+            reason_ = "Kullanıcı girişi iptal etti";
+        Log("giriş iptal isteği");
         Reconcile(now);
     }
 
@@ -368,7 +379,7 @@ private:
             had_position_ = true;
 
         // Kullanıcı iptali seans durumundan bağımsız: bekleyen giriş hemen iptal edilir
-        if (close_requested_ && entry_.live && !entry_.pend_cancel)
+        if ((close_requested_ || cancel_entry_requested_) && entry_.live && !entry_.pend_cancel)
         {
             entry_.pend_cancel = true;
             if (!a_.cancel(Role::Entry))
@@ -500,66 +511,10 @@ private:
     uint32_t bid_ = 0, ask_ = 0;
     bool continuous_ = false;
     bool close_requested_ = false;
+    bool cancel_entry_requested_ = false;
     bool had_position_ = false;
     int exit_failures_ = 0;
     std::string reason_;
     Clock::time_point last_exit_fail_{}, last_replace_{}, last_rep_fail_{};
-};
-
-/// Endeks tetiği (tek seferlik): sentetik endeks son `window` içinde `threshold` puan hareket ederse yön verir.
-/// Yukarı: endeks bid'i penceredeki en düşük bid'den threshold kadar yükseldi → alış (+1).
-/// Aşağı: endeks ask'i penceredeki en yüksek ask'ten threshold kadar düştü → satış (−1).
-/// İkisi birden olursa büyük olan. Geçersiz örnek (endeks geçersiz / yedek fiyatlı taraf) geçmişi siler:
-/// yedek fiyattan gerçek fiyata geçiş sahte hareket üretmesin.
-class IndexTrigger
-{
-public:
-    struct Sample
-    {
-        Clock::time_point t;
-        double bid, ask;
-    };
-
-    void Configure(std::chrono::milliseconds window) { window_ = window; }
-    void Reset() { hist_.clear(); up_ = down_ = 0; }
-
-    /// threshold: puan (vadeli N kademe). Döner: +1 alış, −1 satış, 0 yok.
-    int Push(Clock::time_point now, double bid, double ask, bool valid, double threshold)
-    {
-        if (!valid || bid <= 0 || ask <= 0 || threshold <= 0)
-        {
-            Reset();
-            return 0;
-        }
-        // Pencere başında geçerli olan değer korunur: ilk örnek, ikincisi de pencere dışındaysa atılır
-        while (hist_.size() >= 2 && now - hist_[1].t >= window_)
-            hist_.pop_front();
-        double min_bid = bid, max_ask = ask;
-        for (const auto &h : hist_)
-        {
-            min_bid = std::min(min_bid, h.bid);
-            max_ask = std::max(max_ask, h.ask);
-        }
-        up_ = bid - min_bid;
-        down_ = max_ask - ask;
-        if (hist_.empty() || hist_.back().bid != bid || hist_.back().ask != ask)
-            hist_.push_back({now, bid, ask}); // yalnızca değişimde (değer bir sonraki değişime kadar geçerli)
-        // Kayan nokta: eşik "≥" toleranslı
-        const double eps = threshold * 1e-9;
-        const bool u = up_ + eps >= threshold, d = down_ + eps >= threshold;
-        if (u && (!d || up_ >= down_))
-            return +1;
-        if (d)
-            return -1;
-        return 0;
-    }
-
-    double Up() const { return up_; }     // pencere içindeki yukarı hareket (puan)
-    double Down() const { return down_; } // pencere içindeki aşağı hareket (puan)
-
-private:
-    std::chrono::milliseconds window_{50};
-    std::deque<Sample> hist_;
-    double up_ = 0, down_ = 0;
 };
 } // namespace oct

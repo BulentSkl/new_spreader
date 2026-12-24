@@ -14,11 +14,9 @@ struct oct_parameter
     int sl_ticks = 0;           // SL: ortalama gerçekleşme ∓ kademe
     int cancel_ticks = 0;       // >0: bekleyen giriş, fiyat bu kadar kademe uzaklaşınca iptal (0: kapalı)
     bool dry_run = true;        // emir göndermez; dolumları anlık fiyattan simüle eder
-    // Endeks tetiği (boş: yok). Doluysa bot önce "armed" bekler; sentetik endeks trigger_window_ms içinde
-    // vadelinin trigger_ticks kademesi kadar hareket edince o yönde giriş açılır (side yok sayılır).
-    std::string trigger_index;
-    int trigger_ticks = 2;
-    int trigger_window_ms = 50;
+
+    // Kaldırılan endeks tetiğini isteyen eski web sekmesi: yeni bot açılmaz (yoksa hemen Market emri giderdi)
+    bool legacy_trigger = false;
 
     static constexpr int64_t kMaxQty = 10000;
     static constexpr int kMaxTicks = 500;
@@ -49,9 +47,7 @@ struct oct_parameter
             p.sl_ticks = j.value("sl_ticks", p.sl_ticks);
             p.cancel_ticks = j.value("cancel_ticks", p.cancel_ticks);
             p.dry_run = j.value("dry_run", p.dry_run);
-            p.trigger_index = j.value("trigger_index", p.trigger_index);
-            p.trigger_ticks = j.value("trigger_ticks", p.trigger_ticks);
-            p.trigger_window_ms = j.value("trigger_window_ms", p.trigger_window_ms);
+            p.legacy_trigger = !j.value("trigger_index", std::string{}).empty();
         }
         catch (const std::exception &e)
         {
@@ -74,14 +70,6 @@ struct oct_parameter
         if (p.cancel_ticks < 0 || p.cancel_ticks > kMaxTicks)
             return "İptal kademe 0–" + std::to_string(kMaxTicks) + " arasında olmalı";
 
-        if (!p.trigger_index.empty())
-        {
-            if (p.trigger_ticks < 1 || p.trigger_ticks > 100)
-                return "Tetik kademe 1–100 arasında olmalı";
-            if (p.trigger_window_ms < 5 || p.trigger_window_ms > 10000)
-                return "Tetik penceresi 5–10000 ms arasında olmalı";
-        }
-
         out = std::move(p);
         return {};
     }
@@ -90,8 +78,7 @@ struct oct_parameter
     {
         return {{"symbol", symbol},     {"side", side},         {"entry", entry},     {"qty", qty},
                 {"tp_ticks", tp_ticks}, {"sl_ticks", sl_ticks}, {"cancel_ticks", cancel_ticks},
-                {"dry_run", dry_run},   {"trigger_index", trigger_index}, {"trigger_ticks", trigger_ticks},
-                {"trigger_window_ms", trigger_window_ms}};
+                {"dry_run", dry_run}};
     }
 
     std::string to_string() const { return to_json().dump(); }

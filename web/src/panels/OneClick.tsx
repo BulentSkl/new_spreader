@@ -26,10 +26,6 @@ const JOB_TYPE = 'OCT'
 
 type ModeFilter = 'all' | 'live' | 'dry'
 
-/** Endeks tetiği desteklenen kontratlar → sentetik endeks (indices.indice_name). Takvim spread'leri (F_XU030M2-M1) hariç. */
-const TRIGGER_INDEX: [pattern: RegExp, index: string][] = [[/^F_XU030\d{4}$/, 'XU030']]
-const triggerIndexFor = (code: string) => TRIGGER_INDEX.find(([re]) => re.test(code))?.[1]
-
 interface OneClickParams {
   symbol?: string
   qty?: number
@@ -37,9 +33,6 @@ interface OneClickParams {
   sl?: number
   /** Bekleyen giriş, fiyat bu kadar kademe uzaklaşınca iptal (0: kapalı) */
   cancelTicks?: number
-  /** Endeks tetiği: vadeli kademe cinsinden hareket ve pencere (ms) */
-  trigTicks?: number
-  trigWindow?: number
   /** Liste: yalnızca bu kontrat (varsayılan) ya da tüm kontratlar */
   allSymbols?: boolean
   /** Gönderim modu: true = canlı (borsaya gider), aksi halde dry-run (engine simüle eder) */
@@ -80,25 +73,7 @@ interface OctReport {
   /** Giriş / çıkış gerçekleşmelerinin ortalama fiyatı */
   entry_avg?: number | null
   exit_avg?: number | null
-  trigger?: OctTrigger
   updated?: number
-}
-
-interface OctTrigger {
-  index: string
-  ticks: number
-  window_ms: number
-  armed: boolean
-  fired: boolean
-  threshold: number
-  idx_bid: number | null
-  idx_ask: number | null
-  idx_valid: boolean
-  max_up_ticks: number
-  max_down_ticks: number
-  fired_move: number | null
-  fired_idx: number | null
-  fired_at: number | null
 }
 
 interface OctParams {
@@ -110,14 +85,10 @@ interface OctParams {
   sl_ticks: number
   cancel_ticks?: number
   dry_run: boolean
-  trigger_index?: string
-  trigger_ticks?: number
-  trigger_window_ms?: number
 }
 
 const PHASE_LABEL: Record<string, string> = {
   new: 'Yeni',
-  armed: 'Tetik bekliyor',
   entry: 'Giriş bekliyor',
   protect: 'TP bekliyor',
   stopping: 'Stop',
@@ -150,16 +121,9 @@ function bindToasts() {
     if (phase === prev) return
     lastPhase.set(j.jobID, phase)
     const name = p ? `${p.symbol} ${p.side === 'B' ? 'AL' : 'SAT'} ${p.qty}` : `#${j.jobID}`
-    if (prev === 'armed' && phase !== 'armed' && r?.trigger?.fired) {
-      const t = r.trigger
-      notify(
-        'info',
-        `Endeks tetiklendi: ${p?.symbol ?? ''} ${p?.side === 'B' ? 'AL' : 'SAT'} ${p?.qty ?? ''}`,
-        `${t.index} ${fmtNumber(t.fired_move ?? 0, 2)} puan / ${t.window_ms} ms (eşik ${fmtNumber(t.threshold, 2)})`,
-      )
-    } else if (phase === 'stopping') notify('warning', `SL tetiklendi: ${name}`, r?.reason)
+    if (phase === 'stopping') notify('warning', `SL tetiklendi: ${name}`, r?.reason)
     else if (j.status === 'canceled' && r?.reason?.startsWith('Giriş iptal:')) notify('info', `Giriş iptal edildi: ${name}`, r.reason)
-    else if (j.status === 'canceled' && r?.reason && !/^Kullanıcı/.test(r.reason)) notify('error', `Tıklama iptal: ${name}`, r.reason)
+    else if (j.status === 'canceled' && r?.reason && !/^Kullanıcı/.test(r.reason)) notify('error', `Tıklama açılamadı: ${name}`, r.reason)
     else if (phase === 'done' && prev && prev !== 'done') {
       const pnl = r?.realized_pnl ?? 0
       notify(pnl >= 0 ? 'success' : 'info', `Tıklama kapandı: ${name}`, `K/Z ${fmtNumber(pnl, 0)} ₺${r?.reason ? ` — ${r.reason}` : ''}`)
@@ -185,8 +149,6 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
   const [tp, setTp] = useState<number | null>(params.tp ?? 5)
   const [sl, setSl] = useState<number | null>(params.sl ?? 5)
   const [cancelTicks, setCancelTicks] = useState<number | null>(params.cancelTicks ?? 0)
-  const [trigTicks, setTrigTicks] = useState<number | null>(params.trigTicks ?? 2)
-  const [trigWindow, setTrigWindow] = useState<number | null>(params.trigWindow ?? 50)
   const [allSymbols, setAllSymbols] = useState(!!params.allSymbols)
   const [live, setLive] = useState(!!params.live)
   const [modeFilter, setModeFilter] = useState<ModeFilter>(params.modeFilter ?? 'all')
@@ -257,39 +219,6 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
   // Liste en yeni 100 satırı gösterir; günlük toplam hepsinden
   const rows = useMemo(() => todayRows.slice(0, 100), [todayRows])
 
-  // Endeks tetiği (yalnızca desteklenen kontratlarda): tek seferlik, Market giriş, yön harekete göre
-  const trigIndex = sym ? triggerIndexFor(sym.code) : undefined
-  const canArm = canTrade && !!trigIndex && (trigTicks ?? 0) > 0 && (trigWindow ?? 0) > 0
-  const arm = async () => {
-    if (!canArm || !sym || accountId == null) return
-    const p: OctParams = {
-      symbol: sym.code,
-      side: 'B', // tetikte harekete göre belirlenir
-      entry: 'market',
-      qty: qty!,
-      tp_ticks: tp!,
-      sl_ticks: sl!,
-      cancel_ticks: cancelTicks ?? 0,
-      dry_run: !live,
-      trigger_index: trigIndex,
-      trigger_ticks: trigTicks!,
-      trigger_window_ms: trigWindow!,
-    }
-    setSending(true)
-    try {
-      await commands.updateJob({
-        accountId,
-        jobId: null,
-        jobType: JOB_TYPE,
-        jobName: `${sym.code} ⚡ ${qty}${live ? '' : ' [dry]'}`,
-        status: 'start',
-        parameters: JSON.stringify(p),
-      })
-    } finally {
-      setSending(false)
-    }
-  }
-
   // Grafikte bu kontrattaki aktif tıklamaların ort./TP/SL çizgileri
   const levels = useMemo(() => {
     const out: TickLevel[] = []
@@ -324,7 +253,44 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
     persist({ live: next })
   }
 
-  const act = (j: BotJob, status: 'cancel' | 'realign') =>
+  // Bu kontratta, panelin gönderim modundaki (canlı/dry) açık tıklamalar. Restart sonrası takipsiz (halted)
+  // olanlar hariç: engine onların emirlerini yönetemez, "cancel" yalnızca satırı kapatır.
+  const openJobs = useMemo(() => {
+    const pending: BotJob[] = []
+    const positions: BotJob[] = []
+    let long = 0
+    let short = 0
+    for (const j of bots?.values() ?? []) {
+      if (j.jobType !== JOB_TYPE || j.status !== 'running') continue
+      const r = parse<OctReport>(j.report)
+      const p = parse<OctParams>(j.parameters)
+      if (!r || r.halted || (r.symbol ?? p?.symbol) !== code || (r.dry_run ?? p?.dry_run ?? true) === live) continue
+      const closing = r.phase === 'stopping' || r.phase === 'closing'
+      if (!closing && (r.entry?.leaves ?? 0) > 0) pending.push(j)
+      const pos = r.pos ?? 0
+      if (pos === 0) continue
+      if (pos > 0) long += pos
+      else short -= pos
+      if (!closing) positions.push(j)
+    }
+    return { pending, positions, long, short }
+  }, [bots, code, live])
+  const signed = (v: number) => `${v > 0 ? '+' : ''}${fmtNumber(v, 0)}`
+  // Ters yönlü tıklamalar ayrı ayrı kapanır: net yerine ikisi de gösterilir
+  const posLabel =
+    openJobs.long && openJobs.short ? ` (+${fmtNumber(openJobs.long, 0)} / -${fmtNumber(openJobs.short, 0)})` : openJobs.long || openJobs.short ? ` (${signed(openJobs.long - openJobs.short)})` : ''
+
+  const actAll = async (jobs: BotJob[], status: 'cancel' | 'cancel_entry') => {
+    if (locked || sending) return
+    setSending(true)
+    try {
+      await Promise.all(jobs.map((j) => act(j, status)))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const act = async (j: BotJob, status: 'cancel' | 'cancel_entry' | 'realign') =>
     accountId != null &&
     commands.updateJob({
       accountId,
@@ -412,30 +378,33 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
           <div className="placeholder muted">VİOP kontratı seçin</div>
         ) : (
           <div className="oc-top">
-            <div className="oc-btns">
-              {btn('B', 'limit')}
-              {btn('S', 'limit')}
-              {btn('B', 'market')}
-              {btn('S', 'market')}
+            <div className="oc-left">
+              <div className="oc-btns">
+                {btn('B', 'limit')}
+                {btn('S', 'limit')}
+                {btn('B', 'market')}
+                {btn('S', 'market')}
+              </div>
+              <div className="oc-bulk">
+                <button
+                  className="oc-cancel-all"
+                  disabled={locked || sending || openJobs.pending.length === 0}
+                  onClick={() => void actAll(openJobs.pending, 'cancel_entry')}
+                  title="Bu kontrattaki bekleyen tüm giriş emirlerini iptal et. Açık pozisyonların TP/SL'i çalışmaya devam eder."
+                >
+                  Tümünü iptal
+                </button>
+                <button
+                  className="oc-close-pos"
+                  disabled={locked || sending || openJobs.positions.length === 0}
+                  onClick={() => void actAll(openJobs.positions, 'cancel')}
+                  title="Bu kontratta bu panelden açılmış tüm pozisyonları karşı fiyattan kapat (kalan girişleri de iptal eder)"
+                >
+                  ⚠ Pozisyonu kapat{posLabel}
+                </button>
+              </div>
             </div>
             <TickChart quote={quote} resetKey={sym.orderbookId} digits={digits} levels={levels} />
-          </div>
-        )}
-
-        {sym && trigIndex && (
-          <div className="oc-trigger" title={`Sentetik ${trigIndex} endeksi pencere içinde vadelinin seçilen kademesi kadar hareket ederse o yönde Market giriş açılır (yukarı: endeks alış, aşağı: endeks satış). Tek seferlik.`}>
-            <span className="oc-trigger-label">⚡ {trigIndex} tetik</span>
-            <label>
-              <span>Kademe</span>
-              <NumSpin className="sp-input" value={trigTicks} min={1} max={100} onChange={(v) => (setTrigTicks(v), persist({ trigTicks: v ?? undefined }))} />
-            </label>
-            <label>
-              <span>Pencere ms</span>
-              <NumSpin className="sp-input" value={trigWindow} min={5} max={10000} onChange={(v) => (setTrigWindow(v), persist({ trigWindow: v ?? undefined }))} />
-            </label>
-            <button className="sp-btn oc-arm" disabled={!canArm} onClick={() => void arm()}>
-              Tetik kur
-            </button>
           </div>
         )}
 
@@ -489,29 +458,15 @@ export function OneClick({ api, params }: IDockviewPanelProps<OneClickParams>) {
                   return (
                     <tr key={job.jobID} className={active ? '' : 'muted'} title={r?.reason || undefined}>
                       {allSymbols && <td>{p?.symbol}</td>}
-                      {phase === 'armed' ? (
-                        <td title={`${r?.trigger?.index} ${r?.trigger?.ticks} kademe / ${r?.trigger?.window_ms} ms`}>⚡ ?</td>
-                      ) : (
-                        <td className={p?.side === 'B' ? 'cell-buy' : 'cell-sell'}>
-                          {r?.trigger?.fired ? '⚡ ' : ''}
-                          {p?.side === 'B' ? 'AL' : 'SAT'} {p?.entry === 'market' ? 'M' : 'L'}
-                        </td>
-                      )}
+                      <td className={p?.side === 'B' ? 'cell-buy' : 'cell-sell'}>
+                        {p?.side === 'B' ? 'AL' : 'SAT'} {p?.entry === 'market' ? 'M' : 'L'}
+                      </td>
                       <td className="num">
                         {r?.entry ? `${fmtNumber(r.entry.filled, 0)}/` : ''}
                         {fmtNumber(p?.qty ?? 0, 0)}
                       </td>
                       <td className={phase === 'stopping' || (r?.exit_failures ?? 0) > 0 || phase === 'halted' ? 'down' : ''}>
                         {PHASE_LABEL[phase] ?? phase}
-                        {phase === 'armed' && r?.trigger && (
-                          <span
-                            className="muted"
-                            title={`Kurulumdan beri ${r.trigger.window_ms} ms içinde görülen en büyük endeks hareketi (vadeli kademe). Endeks alış/satış: ${fmtNumber(r.trigger.idx_bid ?? 0, 2)} / ${fmtNumber(r.trigger.idx_ask ?? 0, 2)}${r.trigger.idx_valid ? '' : ' (geçersiz/yedek fiyatlı)'}`}
-                          >
-                            {' '}
-                            ↑{fmtNumber(r.trigger.max_up_ticks, 1)} ↓{fmtNumber(r.trigger.max_down_ticks, 1)} / {r.trigger.ticks}
-                          </span>
-                        )}
                         {r?.dry_run ? <span className="muted"> · dry</span> : null}
                       </td>
                       <td className="num">{r?.pos ? fmtNumber(r.pos, 0) : ''}</td>
