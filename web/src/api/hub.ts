@@ -13,6 +13,7 @@ import type {
   PairTick,
   StopOrder,
   SymbolPosition,
+  SymbolPrice,
   Ticket,
 } from './types'
 import { useConnection } from '../stores/connection'
@@ -29,6 +30,8 @@ export interface ServerEvents {
   order: Order
   pairPosition: PairPosition
   symbolPositions: SymbolPosition[]
+  /** Hesabın açık pozisyonlarındaki sembollerin fiyatları (saniyede bir) */
+  symbolPrices: SymbolPrice[]
   positionsReloaded: number
   margin: Margin
   job: BotJob
@@ -47,7 +50,7 @@ type EventName = keyof ServerEvents
 const EVENT_NAMES: EventName[] = [
   'pairs', 'marketTime', 'ticket', 'order', 'pairPosition', 'symbolPositions', 'positionsReloaded',
   'margin', 'job', 'stopOrder', 'backOfficePositions', 'ladderSnapshot', 'ladderDelta', 'pairsChanged',
-  'indexValues', 'chartBar',
+  'indexValues', 'chartBar', 'symbolPrices',
 ]
 
 const handlers = new Map<EventName, Set<(data: never) => void>>()

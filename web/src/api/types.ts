@@ -135,6 +135,14 @@ export interface SymbolPosition {
   avgPrice: number
 }
 
+/** Açık pozisyondaki sembolün en iyi alış/satışı (pair tanımından bağımsız) */
+export interface SymbolPrice {
+  symbol: string
+  bid: number
+  ask: number
+  contractSize: number
+}
+
 export interface Margin {
   accountID: number
   accountName: string

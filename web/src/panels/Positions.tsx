@@ -6,12 +6,13 @@ import type { CellContextMenuEvent, ColDef, ColumnState, GridApi, ValueFormatter
 import { gridTheme } from './agTheme'
 import { ColumnsMenu } from '../components/ColumnsMenu'
 import { http } from '../api/http'
+import { onServerEvent } from '../api/hub'
 import { useAccounts, useSelectedAccountData } from '../stores/account'
 import { normSymbol, pairDisplayName, useMarket } from '../stores/market'
 import { commands } from '../api/commands'
 import { confirmDialog } from '../components/Dialogs'
 import { notify } from '../stores/notify'
-import type { PairPosition, SymbolPosition } from '../api/types'
+import type { PairPosition, SymbolPosition, SymbolPrice } from '../api/types'
 import { AssignLegDialog } from './AssignLegDialog'
 
 /** Pozisyonlar (eski ucPositions): spread (pair) pozisyonları + sembol açık pozisyonları (canlı K/Z). */
@@ -75,13 +76,29 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
     })
   }, [])
 
+  // Sembol fiyatları doğrudan gateway'den (pair'i olmayan semboller dahil)
+  const [symPrices, setSymPrices] = useState<ReadonlyMap<string, SymbolPrice>>(new Map())
+  useEffect(
+    () =>
+      onServerEvent('symbolPrices', (list) =>
+        setSymPrices((prev) => {
+          const m = new Map(prev)
+          for (const p of list) m.set(normSymbol(p.symbol), p)
+          return m
+        }),
+      ),
+    [],
+  )
+
   const pairById = useMemo(() => new Map(rows.map((r) => [r.pairId, r])), [rows])
   const codeToSymbol = useMemo(() => new Map([...symbols.values()].map((s) => [normSymbol(s.code), s])), [symbols])
 
-  // Sembol → (bid, ask) eşlemesi pair tick'lerinden (spot ve vadeli bacaklar)
+  // Sembol → (bid, ask): önce sembolün kendi fiyatı, henüz gelmediyse pair tick'leri
   const priceOf = useCallback(
     (symbol: string, market: string): { bid: number; ask: number } | null => {
       const sym = normSymbol(symbol)
+      const own = symPrices.get(sym)
+      if (own) return own
       const getLast = useMarket.getState().getLast
       for (const r of rows) {
         const t = getLast(r.pairId)
@@ -91,7 +108,7 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
       }
       return null
     },
-    [rows],
+    [rows, symPrices],
   )
 
   const pairRows = useMemo(() => [...data.pairPositions.values()].filter((p) => p.futureQty !== 0 || p.spotQty !== 0), [data.pairPositions])
@@ -115,14 +132,15 @@ export function Positions({ api, params }: IDockviewPanelProps<PositionsParams>)
     void tick
     return [...data.symbolPositions.values()].map((s) => {
       const px = priceOf(s.symbol, s.market)
-      const cs = codeToSymbol.get(normSymbol(s.symbol))?.contractSize || 1
+      const sym = normSymbol(s.symbol)
+      const cs = symPrices.get(sym)?.contractSize || codeToSymbol.get(sym)?.contractSize || 1
       const long = s.side === 'B'
       const last = px ? (long ? px.bid || px.ask : px.ask || px.bid) : null
       const pl = last ? (long ? last - s.avgPrice : s.avgPrice - last) * s.openQty * cs : null
       const posSize = last ? last * s.openQty * cs : null
       return { ...s, last, pl, posSize }
     })
-  }, [data.symbolPositions, priceOf, codeToSymbol, tick])
+  }, [data.symbolPositions, priceOf, symPrices, codeToSymbol, tick])
 
   const symShown = useMemo(
     () => (symView === 'all' ? symRows : symRows.filter((r) => (r.market === 'V') === (symView === 'V'))),

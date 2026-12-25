@@ -620,6 +620,16 @@ namespace SpreadGW
         private void SendOpenPosSum(Account acc)
         {
             // Dikkat: GetSymbolPositionSummaryDiff() dahili durum guncelliyor;
+            try
+            {
+                foreach (var acc in AccountManager.Instance.GetAllAccounts())
+                    SendSymbolPrices(acc);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Instance.Log("ERROR", "Error On Sending Symbol Prices: " + ex.Message);
+            }
+
             // ayni listeyi hem web'e hem mobile gonderiyoruz.
             var lst = acc.Positions.GetSymbolPositionSummaryDiff();
             web.SymbolPositionsChanged(acc.AccountID, lst);
@@ -629,6 +639,21 @@ namespace SpreadGW
         }
 
         private static List<object> BuildSymbolPositionRows(List<SymbolPosSum> lst)
+        // Pair'i olmayan semboller (ladder'dan girilen manuel emirler vb.) pair tick'lerinde yer almaz;
+        // pozisyon K/Z'si icin fiyat dogrudan sembolden gonderilir.
+        private void SendSymbolPrices(Account acc)
+        {
+            var prices = new List<SymbolPriceDto>();
+            foreach (var pos in acc.Positions.GetSymbolPositionSummary())
+            {
+                var sym = SymbolStore.Instance.GetSymbolByCode(pos.Symbol)
+                    ?? SymbolStore.Instance.GetSymbolByCode(pos.Symbol + ".E"); // defter ".E" ekini atar
+                if (sym != null && (sym.Bid > 0 || sym.Ask > 0))
+                    prices.Add(new SymbolPriceDto(pos.Symbol, sym.Bid, sym.Ask, sym.ContractSize));
+            }
+            web.SymbolPrices(acc.AccountID, prices);
+        }
+
         {
             var rows = new List<object>();
             foreach (var item in lst)

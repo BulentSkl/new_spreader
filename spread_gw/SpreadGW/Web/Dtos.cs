@@ -82,6 +82,9 @@ public sealed record AccountSnapshot(
     List<TicketDto> Tickets, List<OrderDto> Orders, List<PairPositionDto> PairPositions,
     List<SymbolPositionDto> SymbolPositions, List<SpreadGW.Geneks.MarginInfo> Margins);
 
+/// <summary>Açık pozisyondaki sembolün en iyi alış/satışı (pair tanımından bağımsız).</summary>
+public sealed record SymbolPriceDto(string Symbol, decimal Bid, decimal Ask, long ContractSize);
+
 public sealed record SymbolDto(
     long OrderbookId, string Code, long ProductType, long ContractSize, decimal PriceMultiplier,
     DateTime ExpireDate, decimal Bid, decimal Ask);

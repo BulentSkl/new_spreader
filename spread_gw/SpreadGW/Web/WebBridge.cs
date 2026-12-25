@@ -32,6 +32,8 @@ public static class HubEvents
     public const string Order = "order";
     public const string PairPosition = "pairPosition";
     public const string SymbolPositions = "symbolPositions";
+    /// <summary>Hesabın açık pozisyonlarındaki sembollerin fiyatları (saniyede bir, tam liste).</summary>
+    public const string SymbolPrices = "symbolPrices";
     public const string PositionsReloaded = "positionsReloaded";
     public const string Margin = "margin";
     public const string Job = "job";
@@ -121,6 +123,11 @@ public sealed class WebBridge(IHubContext<TradingHub> hub, ILogger<WebBridge> lo
     {
         var list = items.Select(SymbolPositionDto.From).ToList();
         if (list.Count > 0) SendAcc(accountId, HubEvents.SymbolPositions, list);
+    }
+
+    public void SymbolPrices(long accountId, List<SymbolPriceDto> items)
+    {
+        if (items.Count > 0) SendAcc(accountId, HubEvents.SymbolPrices, items);
     }
 
     /// <summary>Pozisyonlar sunucuda yeniden kuruldu; istemci tam listeyi yeniden çekmeli.</summary>
