@@ -23,8 +23,8 @@ interface OmsParams {
 
 const fmtTime = (p: ValueFormatterParams) =>
   p.value ? new Date(p.value).toLocaleTimeString('tr-TR', { hour12: false }) : ''
-const fmtNum = (digits: number) => (p: ValueFormatterParams) =>
-  fmtNumber(p.value, digits)
+const fmtNum = (digits: number, maxDigits = digits) => (p: ValueFormatterParams) =>
+  fmtNumber(p.value, digits, maxDigits)
 const sideClass = (p: { value: string }) => (p.value === 'Buy' || p.value === 'B' ? 'cell-buy' : 'cell-sell')
 
 function statusClass(s: string) {
@@ -196,7 +196,7 @@ export function OMS({ api, params }: IDockviewPanelProps<OmsParams>) {
       { field: 'quantity', headerName: 'Lot', initialWidth: 70, type: 'numeric', cellClass: 'num' },
       { field: 'cumQty', headerName: 'Gerç.', initialWidth: 70, type: 'numeric', cellClass: 'num' },
       { field: 'leavesQty', headerName: 'Kalan', initialWidth: 70, type: 'numeric', cellClass: 'num' },
-      { field: 'price', headerName: 'Fiyat', initialWidth: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(2) },
+      { field: 'price', headerName: 'Fiyat', initialWidth: 84, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(2, 4) },
       { field: 'avgPrice', headerName: 'Ort. Fiyat', initialWidth: 90, type: 'numeric', cellClass: 'num', valueFormatter: fmtNum(3) },
       {
         field: 'orderStatus',
