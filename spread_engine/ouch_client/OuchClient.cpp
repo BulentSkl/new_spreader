@@ -642,14 +642,22 @@ void OuchClient::HandleOrderReplaced(const OMOrderReplaced &msg)
     auto order = UpdateToken(msg.PreviousOrderToken, msg.ReplacementOrderToken);
     if (order)
     {
+        int64_t total_qty = 0;
         // Kilit yalnızca kaydı silerken tutulur. Aşağıdaki HandleReplaced içinden bot yeni bir Replace
         // gönderebilir; ReplaceOrder aynı kilidi alır (kilit açık kalırsa bu thread kendini kilitler).
         {
             std::lock_guard<std::mutex> lk(rep_token_mtx_);
-            replace_requests.erase(msg.ReplacementOrderToken);
+            auto rep_req = replace_requests.find(msg.ReplacementOrderToken);
+            if (rep_req != replace_requests.end())
+            {
+                total_qty = rep_req->second.Quantity;
+                replace_requests.erase(rep_req);
+            }
         }
 
-        //  order->Quantity = msg.Quantity;
+        // Bizim istediğimiz toplam miktar esas alınır; msg.Quantity'nin toplam mı kalan mı olduğu
+        // doğrulanmadı. İstek kaydı yoksa (restart sonrası replay) miktara dokunulmaz.
+        const bool filled = total_qty > 0 && order->ApplyReplacedQuantity(total_qty);
         order->Price = msg.Price;
         order->TimeInForce = msg.TimeInForce;
         order->OrderState = msg.OrderState;
@@ -686,6 +694,8 @@ void OuchClient::HandleOrderReplaced(const OMOrderReplaced &msg)
         }
 
         DSGateway::instance().send_object(order);
+        if (filled)
+            RetireOrder(msg.ReplacementOrderToken);
     }
     else
     {

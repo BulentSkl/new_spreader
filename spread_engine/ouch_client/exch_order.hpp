@@ -243,6 +243,22 @@ public:
         return false;
     }
 
+    // Borsa onayladigi Replace'in toplam miktarini isler (dolan kisim dahil).
+    // Dolumlar onaydan once gelmis olabilir; kalan, CumQty'den yeniden turetilir.
+    // Emirde kalan yoksa true doner.
+    bool ApplyReplacedQuantity(int64_t total_qty)
+    {
+        std::lock_guard<std::mutex> lock(executions_mutex);
+
+        Quantity = total_qty;
+        LeavesQty = total_qty > CumQty ? total_qty - CumQty : 0;
+        if (LeavesQty == 0)
+            OrderStatus = "F";
+        else if (CumQty > 0)
+            OrderStatus = "A"; // eski miktara gore "F" olmus olabilir
+        return LeavesQty == 0;
+    }
+
     // Restart mutabakati icin: DB'den geri okunan bir gerceklesmeyi emrin
     // toplamlarina isler ve MatchID'sini "gorulmus" olarak isaretler.
     // AddExecution'dan farki LeavesQty'ye dokunmamasi - kalan miktar
