@@ -207,8 +207,20 @@ namespace SpreadGW
         {
             MCManualOrder req = JsonConvert.DeserializeObject<MCManualOrder>(element.GetRawText());
             if (req == null) return;
+
+            // Kayan nokta artığı yuvarlanır; gerçekten kesirli fiyat ise ölçeklenmemiş demektir, gönderilmez.
+            // (Engine 0 fiyatı "karşı taraf fiyatı" sayar; küçük bir değer 0'a yuvarlanmamalı.)
+            double rounded = Math.Round(req.price);
+            if (!(Math.Abs(req.price - rounded) < 0.001) || rounded < 0 || rounded > int.MaxValue
+                || (rounded == 0 && req.price != 0))
+            {
+                AppLogger.Instance.Log("ERROR", $"Mobil emir reddedildi, gecersiz fiyat: {req.price} " +
+                    $"(hesap {req.account_id}, orderbook {req.orderbook_id}, kullanici {req.user_name})");
+                return;
+            }
+
             await _engine.ManualOrderAsync(req.account_id, req.user_name, "X", req.side, req.orderbook_id, 0,
-                req.price, req.quantity, req.timeInForce, "");
+                (int)rounded, req.quantity, req.timeInForce, "");
         }
 
         private async Task HandleMobile_TicketCancel(JsonElement element)
@@ -608,18 +620,6 @@ namespace SpreadGW
                 cntPosSent = 3;
             }
 
-            // Günlük kapanış: bültenleri indir ve süreci sonlandır (systemd Restart=always ile yeniden başlar).
-            if (DateTime.Now.Hour == 22 && DateTime.Now.Minute == 0)
-            {
-                BulletinManager.DownloadTodayBulletins();
-                AppLogger.Instance.Log("INFO", "SpreadGW Terminating..");
-                System.Environment.Exit(0);
-            }
-        }
-
-        private void SendOpenPosSum(Account acc)
-        {
-            // Dikkat: GetSymbolPositionSummaryDiff() dahili durum guncelliyor;
             try
             {
                 foreach (var acc in AccountManager.Instance.GetAllAccounts())
@@ -630,15 +630,15 @@ namespace SpreadGW
                 AppLogger.Instance.Log("ERROR", "Error On Sending Symbol Prices: " + ex.Message);
             }
 
-            // ayni listeyi hem web'e hem mobile gonderiyoruz.
-            var lst = acc.Positions.GetSymbolPositionSummaryDiff();
-            web.SymbolPositionsChanged(acc.AccountID, lst);
-
-            if (mBridgeClient != null)
-                _ = mBridgeClient.SendSymbolPositions(acc.AccountID, BuildSymbolPositionRows(lst));
+            // Günlük kapanış: bültenleri indir ve süreci sonlandır (systemd Restart=always ile yeniden başlar).
+            if (DateTime.Now.Hour == 22 && DateTime.Now.Minute == 0)
+            {
+                BulletinManager.DownloadTodayBulletins();
+                AppLogger.Instance.Log("INFO", "SpreadGW Terminating..");
+                System.Environment.Exit(0);
+            }
         }
 
-        private static List<object> BuildSymbolPositionRows(List<SymbolPosSum> lst)
         // Pair'i olmayan semboller (ladder'dan girilen manuel emirler vb.) pair tick'lerinde yer almaz;
         // pozisyon K/Z'si icin fiyat dogrudan sembolden gonderilir.
         private void SendSymbolPrices(Account acc)
@@ -654,6 +654,18 @@ namespace SpreadGW
             web.SymbolPrices(acc.AccountID, prices);
         }
 
+        private void SendOpenPosSum(Account acc)
+        {
+            var lst = acc.Positions.GetSymbolPositionSummaryDiff();
+            web.SymbolPositionsChanged(acc.AccountID, lst);
+
+            // Mobil köprü hesabın listesini komple değiştirir: fark değil tam liste gitmeli.
+            if (mBridgeClient != null)
+                _ = mBridgeClient.SendSymbolPositions(acc.AccountID,
+                    BuildSymbolPositionRows(acc.Positions.GetSymbolPositionSummary()));
+        }
+
+        private static List<object> BuildSymbolPositionRows(List<SymbolPosSum> lst)
         {
             var rows = new List<object>();
             foreach (var item in lst)

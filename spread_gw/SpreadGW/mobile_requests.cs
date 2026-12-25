@@ -24,7 +24,8 @@ public class MCManualOrder
     public long orderbook_id { get; set; }
     public string side { get; set; }
     public int quantity { get; set; }
-    public int price { get; set; }
+    /// <summary>Ham tick fiyatı. Mobil ondalık hesapladığı için 1998.9999999999998 gibi gelebilir.</summary>
+    public double price { get; set; }
     public int timeInForce { get; set; } = 0;
     public string user_name { get; set; }
 }

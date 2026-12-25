@@ -49,6 +49,13 @@ namespace SpreadGW
         private bool _isAuthenticated;
         private bool _shouldReconnect = true;
 
+        // SslStream aynı anda tek yazma kabul eder; fiyat, emir ve zamanlayıcı thread'leri burada sıraya girer.
+        private readonly SemaphoreSlim _sendLock = new(1, 1);
+        private int _pendingSends;
+        // Hat yavaşlarsa fiyat mesajları bu eşikten sonra atlanır (yenisi nasılsa gelir); emir/pozisyon atlanmaz.
+        private const int MaxPendingBeforeDroppingPrices = 500;
+        private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(10);
+
         // Event handler'lar
         public event EventHandler<LogEventArgs>? Logged;
         public event EventHandler? Connected;
@@ -321,10 +328,14 @@ namespace SpreadGW
         /// </summary>
         public async Task SendAsync(string msgType, object payload, CancellationToken ct = default)
         {
-            if (_sslStream == null || !_isConnected)
+            var stream = _sslStream;
+            // Login ilk mesaj olmak zorunda: cevap gelmeden başka mesaj giderse köprü bağlantıyı kapatır.
+            if (stream == null || !_isConnected || (!_isAuthenticated && msgType != "L"))
             {
                 throw new InvalidOperationException("Bağlantı yok");
             }
+            if (msgType is "M" or "BP" && Volatile.Read(ref _pendingSends) > MaxPendingBeforeDroppingPrices)
+                return;
 
             var envelope = new
             {
@@ -340,9 +351,39 @@ namespace SpreadGW
             if (BitConverter.IsLittleEndian)
                 Array.Reverse(lengthBytes);
 
-            await _sslStream.WriteAsync(lengthBytes, 0, 4, ct);
-            await _sslStream.WriteAsync(jsonBytes, 0, jsonBytes.Length, ct);
-            await _sslStream.FlushAsync(ct);
+            var frame = new byte[4 + jsonBytes.Length];
+            lengthBytes.CopyTo(frame, 0);
+            jsonBytes.CopyTo(frame, 4);
+
+            Interlocked.Increment(ref _pendingSends);
+            try
+            {
+                await _sendLock.WaitAsync(ct);
+                try
+                {
+                    // Sıra beklerken bağlantı yenilenmiş olabilir
+                    if (!ReferenceEquals(stream, _sslStream))
+                        throw new InvalidOperationException("Bağlantı yok");
+
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(SendTimeout);
+                    try
+                    {
+                        await stream.WriteAsync(frame, timeout.Token);
+                        await stream.FlushAsync(timeout.Token);
+                    }
+                    catch
+                    {
+                        // Çerçeve yarım kalmış olabilir: bu bağlantı artık kullanılamaz. Kapatınca okuma
+                        // döngüsü biter ve yeniden bağlanılır.
+                        _isConnected = false;
+                        try { stream.Dispose(); } catch { }
+                        throw;
+                    }
+                }
+                finally { _sendLock.Release(); }
+            }
+            finally { Interlocked.Decrement(ref _pendingSends); }
 
             Log(LogLevel.Trace, $"Mesaj gönderildi: {msgType} ({jsonBytes.Length} bytes)");
         }
@@ -450,7 +491,7 @@ namespace SpreadGW
 
         internal void SendMarketData(SpreadPair data)
         {
-            if (data.PairType == 0)
+            if (IsConnected && data.PairType == 0)
             {
                 string filter_code = data.FutureSymbol.ExpireDate.Month.ToString("00");
 

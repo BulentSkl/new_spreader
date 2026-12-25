@@ -1,0 +1,7 @@
+{
+  "MobilePort": 7443,
+  "GatewayPort": 7442,
+  "CertPath": "server.pfx",
+  "CertPassword": "...",
+  "GatewayDeviceKey": "gateway'deki connections:MBridgeDeviceKey ile ayni"
+}

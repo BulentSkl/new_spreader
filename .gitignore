@@ -51,6 +51,10 @@ certs/
 
 # Yerel gizli ayarlar
 appsettings.Local.json
+service_account.json
+service-account.json
+spread_bridge/bridge.json
+mobile.users
 
 # Web build çıktısı sunucuya kopyalanır
 spread_gw/SpreadGW/wwwroot/

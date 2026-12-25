@@ -182,7 +182,7 @@ ExecStart=/opt/spread/SpreadGW
 EnvironmentFile=/etc/spread/spreadgw.env
 Environment=ASPNETCORE_ENVIRONMENT=Production
 User=<servis_kullanıcısı>
-Restart=on-failure
+Restart=always
 RestartSec=5
 KillSignal=SIGINT
 TimeoutStopSec=30
